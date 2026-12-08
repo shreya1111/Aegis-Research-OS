@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 
 import { CitationChip } from '@/components/chat/CitationChip';
-import type { Citation } from '@/types/api';
+import type { ChunkDetail, Citation, QuerySource } from '@/types/api';
 
 //: Mirrors the backend's marker pattern (design §8.8: `_MARKER_PATTERN`) so
 //: the exact same `[...]`-bracketed spans become clickable chips here.
@@ -10,6 +10,11 @@ const MARKER_PATTERN = /\[([^[\]]+)\]/g;
 export interface StreamingMessageProps {
   content: string;
   citations: Citation[];
+  /** Passages retrieved for this answer, keyed by chunk id when a chip opens. */
+  sources?: QuerySource[];
+  loadChunk?: (chunkId: string) => Promise<ChunkDetail>;
+  /** Where a cited document can be opened. */
+  documentsHref?: string;
 }
 
 /**
@@ -19,8 +24,15 @@ export interface StreamingMessageProps {
  * chunked)"); today it renders the complete answer once the request
  * settles, since the backend does not yet stream tokens.
  */
-export function StreamingMessage({ content, citations }: StreamingMessageProps): React.JSX.Element {
+export function StreamingMessage({
+  content,
+  citations,
+  sources = [],
+  loadChunk,
+  documentsHref,
+}: StreamingMessageProps): React.JSX.Element {
   const citationsByMarker = new Map(citations.map((citation) => [citation.marker, citation]));
+  const sourcesByChunk = new Map(sources.map((source) => [source.chunk_id, source]));
 
   const segments: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -34,11 +46,15 @@ export function StreamingMessage({ content, citations }: StreamingMessageProps):
       );
     }
     const marker = match[1] ?? '';
+    const citation = citationsByMarker.get(marker);
     segments.push(
       <CitationChip
         key={`citation-${match.index}`}
         marker={marker}
-        citation={citationsByMarker.get(marker)}
+        citation={citation}
+        source={citation?.chunk_id ? sourcesByChunk.get(citation.chunk_id) : undefined}
+        loadChunk={loadChunk}
+        documentHref={citation?.document_id ? documentsHref : undefined}
       />,
     );
     lastIndex = match.index + match[0].length;

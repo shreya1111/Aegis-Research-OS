@@ -43,13 +43,6 @@ export function writeStoredTokens(tokens: StoredTokens): void {
   window.localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
 }
 
-export function writeAccessToken(accessToken: string): void {
-  if (!isBrowser()) {
-    return;
-  }
-  window.localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-}
-
 export function clearStoredTokens(): void {
   if (!isBrowser()) {
     return;

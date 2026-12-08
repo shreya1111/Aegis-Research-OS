@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db.models.project_member import ProjectRole
 
@@ -21,6 +21,28 @@ class ProjectCreate(BaseModel):
 
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
+
+
+class ProjectUpdate(BaseModel):
+    """Payload for ``PATCH /projects/{id}``.
+
+    Only the fields actually sent are changed. An explicit ``"description":
+    null`` clears the description; omitting it leaves it alone. ``title`` can be
+    changed but never cleared.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def _require_a_change(self) -> ProjectUpdate:
+        if not self.model_fields_set:
+            raise ValueError("Provide a title or a description to update.")
+        if "title" in self.model_fields_set and self.title is None:
+            raise ValueError("The title cannot be cleared.")
+        return self
 
 
 class ProjectRead(BaseModel):

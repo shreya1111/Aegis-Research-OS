@@ -2,7 +2,7 @@
 
 import { ApiError, apiRequest } from '@/lib/api/client';
 import { config } from '@/lib/config';
-import type { ApiResponse, Document } from '@/types/api';
+import type { ApiResponse, ChunkDetail, Document, DocumentChunk } from '@/types/api';
 
 /**
  * Upload a document via multipart form data.
@@ -67,4 +67,30 @@ export async function getDocument(token: string, documentId: string): Promise<Do
 
 export async function deleteDocument(token: string, documentId: string): Promise<void> {
   await apiRequest<null>(`/documents/${documentId}`, { method: 'DELETE', token });
+}
+
+/** Re-run ingestion for a failed or stuck document from its stored original. */
+export async function retryDocument(token: string, documentId: string): Promise<Document> {
+  return apiRequest<Document>(`/documents/${documentId}/retry`, { method: 'POST', token });
+}
+
+/** The extracted text of a document, one chunk at a time, in reading order. */
+export async function listDocumentChunks(
+  token: string,
+  documentId: string,
+  params: { offset?: number; limit?: number } = {},
+): Promise<DocumentChunk[]> {
+  const query = new URLSearchParams();
+  if (params.offset) query.set('offset', String(params.offset));
+  if (params.limit) query.set('limit', String(params.limit));
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return apiRequest<DocumentChunk[]>(`/documents/${documentId}/chunks${suffix}`, {
+    token,
+    cache: 'no-store',
+  });
+}
+
+/** One chunk with its document; backs opening a citation. */
+export async function getChunk(token: string, chunkId: string): Promise<ChunkDetail> {
+  return apiRequest<ChunkDetail>(`/chunks/${chunkId}`, { token, cache: 'no-store' });
 }

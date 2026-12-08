@@ -10,11 +10,11 @@ import uuid
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Float, ForeignKey, Index, String
+from sqlalchemy import Float, ForeignKey, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, str_enum
 
 if TYPE_CHECKING:
     from app.db.models.graph_node import GraphNode
@@ -57,7 +57,7 @@ class GraphEdge(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ForeignKey("graph_nodes.id", ondelete="CASCADE"),
         nullable=False,
     )
-    edge_type: Mapped[EdgeType] = mapped_column(String(50), nullable=False)
+    edge_type: Mapped[EdgeType] = mapped_column(str_enum(EdgeType, 50), nullable=False)
     weight: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
     #: Additional edge properties: citation count, collaboration frequency, etc.
     metadata_: Mapped[dict[str, Any]] = mapped_column(

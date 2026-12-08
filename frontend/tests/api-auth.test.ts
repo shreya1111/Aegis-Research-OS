@@ -61,12 +61,12 @@ describe('auth API client', () => {
     expect(tokens).toEqual({ access_token: 'a', refresh_token: 'r', token_type: 'bearer' });
   });
 
-  it('refreshAccessToken posts the refresh token and returns a new access token', async () => {
+  it('refreshAccessToken posts the refresh token and returns the rotated token pair', async () => {
     const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
       Promise.resolve(
         jsonResponse({
           success: true,
-          data: { access_token: 'fresh', token_type: 'bearer' },
+          data: { access_token: 'fresh', refresh_token: 'rotated', token_type: 'bearer' },
           error: null,
         }),
       ),
@@ -76,6 +76,7 @@ describe('auth API client', () => {
     const result = await refreshAccessToken('refresh-token-value');
 
     expect(result.access_token).toBe('fresh');
+    expect(result.refresh_token).toBe('rotated');
     const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string);
     expect(body).toEqual({ refresh_token: 'refresh-token-value' });
   });
@@ -107,5 +108,17 @@ describe('auth API client', () => {
     await expect(logout('access-token-value')).resolves.toBeUndefined();
     const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
     expect(headers.get('Authorization')).toBe('Bearer access-token-value');
+  });
+
+  it('logout sends the refresh token so the server can revoke it too', async () => {
+    const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
+      Promise.resolve(jsonResponse({ success: true, data: null, error: null })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await logout('access-token-value', 'refresh-token-value');
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string);
+    expect(body).toEqual({ refresh_token: 'refresh-token-value' });
   });
 });

@@ -10,6 +10,7 @@ import { useToast } from '@/lib/toast/toast-context';
 import type { Project } from '@/types/api';
 
 import { MembersPanel } from '@/components/collaboration/MembersPanel';
+import { EditProjectForm } from '@/components/projects/EditProjectForm';
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +36,7 @@ export default function ProjectSettingsPage(): React.JSX.Element {
   const [project, setProject] = useState<Project | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
 
   const loadProject = useCallback(async () => {
     setIsLoading(true);
@@ -79,13 +81,18 @@ export default function ProjectSettingsPage(): React.JSX.Element {
   return (
     <div className="container flex max-w-2xl flex-col gap-6 py-10">
       <div>
-        <h1 className="text-h1 font-semibold">Settings</h1>
-        <p className="text-body-sm text-muted-foreground">Manage this research workspace.</p>
+        <h1 className="text-h1 font-emphasis">Settings</h1>
+        <p className="text-small text-muted-foreground">Manage this research workspace.</p>
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle>Project details</CardTitle>
+          {isOwner && !isEditing && !isLoading && (
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsEditing(true)}>
+              Edit
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {isLoading ? (
@@ -93,11 +100,21 @@ export default function ProjectSettingsPage(): React.JSX.Element {
               <Skeleton className="h-4 w-1/2" />
               <Skeleton className="h-4 w-3/4" />
             </>
+          ) : isEditing && project ? (
+            <EditProjectForm
+              project={project}
+              onCancel={() => setIsEditing(false)}
+              onSaved={(saved) => {
+                // The PATCH response carries no role for the caller, so keep the known one.
+                setProject({ ...saved, role: saved.role ?? project.role });
+                setIsEditing(false);
+              }}
+            />
           ) : (
-            <dl className="text-body-sm flex flex-col gap-3">
+            <dl className="flex flex-col gap-3 text-small">
               <div className="flex flex-col gap-1">
                 <dt className="text-muted-foreground">Title</dt>
-                <dd className="font-medium">{project?.title}</dd>
+                <dd className="font-emphasis">{project?.title}</dd>
               </div>
               <div className="flex flex-col gap-1">
                 <dt className="text-muted-foreground">Description</dt>

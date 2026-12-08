@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.document import Document, DocumentStatus
+from app.db.models.document_chunk import DocumentChunk
 from app.db.models.project import Project
 
 
@@ -67,6 +68,48 @@ class DocumentRepository:
             select(Document)
             .join(Project, Document.project_id == Project.id)
             .where(Document.id == document_id, Project.owner_id == owner_id)
+        )
+        result = await self._session.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def get_text_for_project(
+        self, document_id: UUID, *, project_id: UUID, max_chars: int = 200_000
+    ) -> str | None:
+        """Concatenate a document's chunk text, scoped to ``project_id``.
+
+        Returns ``None`` when the document is not in the project (indistinguishable
+        from missing, design §9.3 rule 4). Output is capped at ``max_chars``.
+        """
+        if await self.get_by_id_for_project(document_id, project_id=project_id) is None:
+            return None
+        statement = (
+            select(DocumentChunk.content)
+            .where(
+                DocumentChunk.document_id == document_id,
+                DocumentChunk.project_id == project_id,
+            )
+            .order_by(DocumentChunk.chunk_index)
+        )
+        parts = (await self._session.execute(statement)).scalars().all()
+        return "\n\n".join(parts)[:max_chars]
+
+    async def find_by_content_hash(
+        self, *, project_id: UUID, content_sha256: str
+    ) -> Document | None:
+        """The project's existing, non-failed document with this content hash.
+
+        A failed document does not count: the user is allowed to upload the same
+        file again after a failure (retry, or a fixed OCR setup).
+        """
+        statement = (
+            select(Document)
+            .where(
+                Document.project_id == project_id,
+                Document.metadata_["content_sha256"].astext == content_sha256,
+                Document.status != DocumentStatus.FAILED,
+            )
+            .order_by(Document.uploaded_at.asc())
+            .limit(1)
         )
         result = await self._session.execute(statement)
         return result.scalar_one_or_none()

@@ -43,9 +43,21 @@ services:
       context: ..
       dockerfile: deployment/Dockerfile.backend
     restart: unless-stopped
+    # Everything in .env reaches the container, not just the few variables listed
+    # below. Without this, tuning a setting such as RATE_LIMIT_QUERY_PER_MINUTE or
+    # JWT_ACCESS_TOKEN_TTL_MINUTES in .env was silently ignored inside Docker.
+    # Entries under `environment` win over the file. Optional so a checkout
+    # without a .env still starts (it then fails on the required variables with
+    # a clear message).
+    env_file:
+      - path: ../.env
+        required: false
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Container-side path of the persistent volume below. The `./data` in
+      # .env.example is a host path and means nothing (and is not writable) here.
+      DATA_DIR: /var/lib/aegis/data
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       POSTGRES_URL: ${POSTGRES_URL:?POSTGRES_URL must be set}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -79,6 +91,7 @@ services:
       AGENT_MAX_SUBTASKS: ${AGENT_MAX_SUBTASKS:-6}
     volumes:
       - model-cache:/var/cache/aegis/models
+      - app-data:/var/lib/aegis/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -94,9 +107,10 @@ services:
     restart: unless-stopped
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   postgres-data:
   redis-data:
   model-cache:
+  app-data:

@@ -18,8 +18,27 @@ from app.core.config import Settings, get_settings
 from app.core.exception_handlers import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
+from app.db.commit_middleware import CommitBeforeResponseMiddleware
+from app.services.ingestion.runner import recover_interrupted_documents
 
 logger = get_logger(__name__)
+
+
+async def _recover_interrupted_documents() -> None:
+    """Fail documents a previous process left unfinished (see the runner).
+
+    Ingestion runs inside the API process, so after a restart nothing will ever
+    finish them. This must never stop the app from starting (the database may
+    simply not be reachable yet), so any error is logged and swallowed.
+    """
+    try:
+        await recover_interrupted_documents()
+    except Exception:
+        logger.warning(
+            "app.startup.recovery_skipped",
+            extra={"event": "app.startup.recovery_skipped"},
+            exc_info=True,
+        )
 
 
 def _build_lifespan(
@@ -37,6 +56,7 @@ def _build_lifespan(
                 "version": settings.version,
             },
         )
+        await _recover_interrupted_documents()
         yield
         logger.info("app.shutdown", extra={"event": "app.shutdown"})
 
@@ -64,7 +84,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
 
     # Middleware executes in reverse registration order, so the request-context
-    # middleware is added last to ensure it wraps everything else.
+    # middleware is added last to ensure it wraps everything else. The commit
+    # middleware is added first so it sits closest to the routes and sees the response
+    # before any other layer does.
+    app.add_middleware(CommitBeforeResponseMiddleware)
     app.add_middleware(SecurityHeadersMiddleware, enable_hsts=settings.environment != "development")
     app.add_middleware(
         CORSMiddleware,

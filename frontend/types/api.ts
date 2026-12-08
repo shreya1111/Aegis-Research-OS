@@ -59,10 +59,8 @@ export interface TokenPair {
   token_type: string;
 }
 
-export interface AccessToken {
-  access_token: string;
-  token_type: string;
-}
+/** `/auth/refresh` rotates the refresh token, so the old one stops working. */
+export type AccessToken = TokenPair;
 
 export const PROJECT_ROLES = ['viewer', 'editor', 'owner'] as const;
 
@@ -146,7 +144,25 @@ export interface DocumentMetadata {
   ocr_used: boolean;
   ocr_low_confidence: boolean;
   ocr_min_confidence: number | null;
+  /** How many pages OCR was tried on but could not read. */
+  ocr_failed_pages?: number;
+  /** `false` for DOCX: its "pages" are logical sections, not printed pages. */
+  paginated?: boolean;
   failure_reason: string | null;
+}
+
+/** One stored chunk of a document, for the text viewer. */
+export interface DocumentChunk {
+  id: string;
+  chunk_index: number;
+  content: string;
+  source_ref: Record<string, unknown>;
+}
+
+/** One chunk with its document, used to open a citation. */
+export interface ChunkDetail extends DocumentChunk {
+  document_id: string;
+  document_filename: string;
 }
 
 export interface Document {
@@ -173,7 +189,10 @@ export interface Citation {
   marker: string;
   chunk_id?: string;
   document_id?: string;
+  document_filename?: string;
   page?: number | null;
+  /** `section` for DOCX, where `page` is a section index. */
+  unit?: 'page' | 'section';
   external_source?: {
     title: string;
     url: string | null;
@@ -185,6 +204,8 @@ export interface QueryFilters {
   document_ids?: string[];
   uploaded_after?: string;
   uploaded_before?: string;
+  /** Case-insensitive match on the section headings a chunk contains. */
+  section_contains?: string;
 }
 
 export interface QueryRequestPayload {
@@ -254,4 +275,25 @@ export interface AnalyticsAnalysis {
   status: AnalyticsAnalysisStatus;
   error_message: string | null;
   created_at: string;
+}
+
+/** One chat thread in a project. */
+export interface Conversation {
+  id: string;
+  title: string | null;
+  created_at: string;
+}
+
+/** One stored turn; `citations` holds only markers that resolved when it was answered. */
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | string;
+  content: string;
+  citations: Citation[];
+  created_at: string;
+}
+
+export interface CurrentConversation {
+  conversation: Conversation | null;
+  messages: ChatMessage[];
 }

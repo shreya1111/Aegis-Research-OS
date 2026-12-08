@@ -1,0 +1,94 @@
+# =============================================================================
+# Paper Studio worker image (Phase 12)
+#
+# Runs `python -m app.workers.paper_worker`, which shells out to Google's
+# PaperOrchestra CLI. Separate from the backend image on purpose: the upstream
+# needs a TeX Live toolchain (pdflatex, bibtex) and its own Python dependency
+# set (OpenCV, Matplotlib, ...), none of which the API container should carry.
+#
+# Build from the repository root:
+#   docker compose --env-file .env -f deployment/docker-compose.yml \
+#     -f deployment/docker-compose.paper.yml build paper-worker
+# =============================================================================
+ARG PAPER_ORCHESTRA_COMMIT=d9bae997e793a015ed38bb1605be9eb58c00284f
+
+# ----------------------------------------------------------------------------
+# Stage 1: backend dependency set (same recipe as Dockerfile.backend)
+# ----------------------------------------------------------------------------
+FROM python:3.11-slim-bookworm AS backend-builder
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /build
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y build-essential \
+    && rm -rf /var/lib/apt/lists/*
+COPY backend/pyproject.toml backend/alembic.ini ./
+COPY backend/app ./app
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --upgrade pip \
+    && /opt/venv/bin/pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu \
+    && /opt/venv/bin/pip install .
+
+# ----------------------------------------------------------------------------
+# Stage 2: upstream PaperOrchestra at the pinned commit, with its own venv
+# ----------------------------------------------------------------------------
+FROM python:3.11-slim-bookworm AS upstream-builder
+ARG PAPER_ORCHESTRA_COMMIT
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y git build-essential \
+    && rm -rf /var/lib/apt/lists/*
+# Fetching a single commit keeps the clone small and guarantees the pin: the
+# build fails if the commit is not reachable.
+RUN git init /opt/paper-orchestra \
+    && git -C /opt/paper-orchestra remote add origin https://github.com/google-research/paper-orchestra.git \
+    && git -C /opt/paper-orchestra fetch --depth 1 origin "${PAPER_ORCHESTRA_COMMIT}" \
+    && git -C /opt/paper-orchestra checkout --detach FETCH_HEAD \
+    && test "$(git -C /opt/paper-orchestra rev-parse HEAD)" = "${PAPER_ORCHESTRA_COMMIT}" \
+    && rm -rf /opt/paper-orchestra/.git
+RUN python -m venv /opt/paper-orchestra-venv \
+    && /opt/paper-orchestra-venv/bin/pip install --upgrade pip \
+    # streamlit belongs to the upstream's demo UI, which this worker never runs.
+    && grep -v -i '^streamlit' /opt/paper-orchestra/requirements.txt > /tmp/requirements.txt \
+    && /opt/paper-orchestra-venv/bin/pip install -r /tmp/requirements.txt
+
+# ----------------------------------------------------------------------------
+# Stage 3: runtime
+# ----------------------------------------------------------------------------
+FROM python:3.11-slim-bookworm AS runtime
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    HF_HOME=/var/cache/aegis/models \
+    PAPER_ORCHESTRA_PATH=/opt/paper-orchestra \
+    PAPER_TEMPLATES_PATH=/opt/paper-orchestra/templates \
+    PAPER_ORCHESTRA_PYTHON=/opt/paper-orchestra-venv/bin/python \
+    PAPER_STORAGE_PATH=/var/lib/aegis/papers
+# TeX Live: pdflatex + bibtex are what the upstream's compile step calls. The
+# recommended/extra/science sets cover the CVPR and ICLR templates' packages.
+# libgl1/libglib2.0-0 are runtime dependencies of opencv-python.
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y \
+        texlive-latex-base \
+        texlive-latex-recommended \
+        texlive-latex-extra \
+        texlive-fonts-recommended \
+        texlive-science \
+        texlive-bibtex-extra \
+        libgl1 \
+        libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 1001 aegis \
+    && useradd --system --uid 1001 --gid aegis --create-home aegis \
+    && mkdir -p /var/lib/aegis/papers /var/cache/aegis/models \
+    && chown -R aegis:aegis /var/lib/aegis /var/cache/aegis
+COPY --from=backend-builder /opt/venv /opt/venv
+COPY --from=upstream-builder /opt/paper-orchestra /opt/paper-orchestra
+COPY --from=upstream-builder /opt/paper-orchestra-venv /opt/paper-orchestra-venv
+WORKDIR /app
+COPY --chown=aegis:aegis backend/app ./app
+USER aegis
+# No migrations here: the backend container owns them. Starting a second
+# migrator would race it on a fresh database.
+CMD ["python", "-m", "app.workers.paper_worker"]

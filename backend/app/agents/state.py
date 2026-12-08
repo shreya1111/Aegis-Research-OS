@@ -11,7 +11,12 @@ from dataclasses import dataclass, field
 from typing import Literal, TypedDict
 from uuid import UUID
 
-from app.services.retrieval.types import CitationMap, ExternalSource, RetrievedChunk
+from app.services.retrieval.types import (
+    CitationMap,
+    ExternalSource,
+    RetrievalFilters,
+    RetrievedChunk,
+)
 
 
 @dataclass(slots=True)
@@ -37,6 +42,8 @@ class AgentRunState(TypedDict, total=False):
     run_id: UUID
     project_id: UUID
     request: str
+    #: Optional metadata filters the user chose; every retrieval honours them.
+    filters: RetrievalFilters | None
 
     # -- Plan ---------------------------------------------------------------
     subtasks: list[Subtask]
@@ -66,6 +73,10 @@ class AgentRunState(TypedDict, total=False):
     #: graph's conditional edge — never re-derived from retry counters, which
     #: only bound how many times each verdict may be acted on.
     critic_verdict: Literal["approved", "revise", "insufficient_evidence"]
+    #: Why the Critic rejected the last draft, fed back into the next synthesis. Without
+    #: it the retry prompt is identical to the first, so the LLM cache would hand back the
+    #: very draft that was just rejected and the loop could never improve anything.
+    revision_feedback: str
 
     # -- Output ---------------------------------------------------------------
     final_answer: str

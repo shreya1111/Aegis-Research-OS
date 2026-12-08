@@ -31,6 +31,21 @@ export async function getProject(token: string, projectId: string): Promise<Proj
   return apiRequest<Project>(`/projects/${projectId}`, { token });
 }
 
+export interface UpdateProjectPayload {
+  title?: string;
+  /** 
+ull clears the description. */
+  description?: string | null;
+}
+
+export async function updateProject(
+  token: string,
+  projectId: string,
+  payload: UpdateProjectPayload,
+): Promise<Project> {
+  return apiRequest<Project>(`/projects/${projectId}`, { method: 'PATCH', body: payload, token });
+}
+
 export async function deleteProject(token: string, projectId: string): Promise<void> {
   await apiRequest<null>(`/projects/${projectId}`, { method: 'DELETE', token });
 }

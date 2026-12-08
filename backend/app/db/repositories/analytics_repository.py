@@ -79,6 +79,10 @@ class AnalyticsRepository:
         await self._session.flush()
         return dataset
 
+    async def rollback(self) -> None:
+        """Discard a failed transaction so a failure can be recorded."""
+        await self._session.rollback()
+
     async def mark_dataset_failed(self, dataset_id: UUID, error: str) -> AnalyticsDataset:
         """Mark a dataset as failed."""
         dataset = await self._get_dataset_required(dataset_id)

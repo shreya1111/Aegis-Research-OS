@@ -19,13 +19,27 @@ _EXTENSION_TO_MIME = {
 }
 
 
+#: The ``documents.filename`` column is ``String(500)``; keep well inside it.
+MAX_FILENAME_LENGTH = 255
+
+
 def sanitise_filename(filename: str) -> str:
     """Strip any directory component, preventing path traversal (design §9.5).
 
-    Only the base name is ever stored or used on disk; a value like
-    ``"../../etc/passwd"`` becomes ``"passwd"``.
+    Both ``/`` and ``\\`` count as separators regardless of the server OS, so a
+    Windows-style path from a browser is reduced the same way on Linux. A value
+    like ``"../../etc/passwd"`` becomes ``"passwd"``. Control characters are
+    dropped and the result is capped at :data:`MAX_FILENAME_LENGTH`, keeping the
+    extension.
     """
-    return os.path.basename(filename).strip() or "upload"
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    base = "".join(ch for ch in base if ch.isprintable()).strip()
+    if base in {"", ".", ".."}:
+        return "upload"
+    if len(base) > MAX_FILENAME_LENGTH:
+        stem, extension = os.path.splitext(base)
+        base = stem[: MAX_FILENAME_LENGTH - len(extension)] + extension
+    return base
 
 
 def validate_upload(
@@ -69,3 +83,32 @@ def validate_upload(
         raise UnsupportedFileTypeError("The uploaded file is empty.")
 
     return canonical_mime
+
+
+_PDF_MIME = "application/pdf"
+_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def check_signature(mime_type: str, content: bytes) -> None:
+    """Reject a file whose bytes do not match its declared type.
+
+    The extension and ``Content-Type`` are both client-controlled, so a renamed
+    file would otherwise only fail later in the parser with a vague message. A
+    PDF header may sit anywhere in the first 1 KiB (the spec allows leading
+    junk); a DOCX is a ZIP package and must start with the ZIP signature.
+
+    Raises
+    ------
+    UnsupportedFileTypeError
+        If ``content`` does not look like ``mime_type``.
+    """
+    if mime_type == _PDF_MIME:
+        matches = b"%PDF-" in content[:1024]
+    elif mime_type == _DOCX_MIME:
+        matches = content[:4] in (b"PK\x03\x04", b"PK\x05\x06")
+    else:
+        return
+    if not matches:
+        raise UnsupportedFileTypeError(
+            "The file contents do not match its type. Upload a real PDF or DOCX file."
+        )

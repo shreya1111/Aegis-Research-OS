@@ -70,7 +70,7 @@ include = ["app*"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["app", "tests"]
+src = ["app", "tests", "evaluation"]
 
 [tool.ruff.lint]
 select = [
@@ -94,13 +94,11 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
-# Alembic revisions and the deterministic mock agent embed generated SQL and
-# prose templates: their long lines are content, not code structure.
+# Alembic revisions embed generated SQL: their long lines are content, not code structure.
 "app/db/migrations/**" = ["E501"]
-"app/services/agent_service_mock.py" = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "evaluation"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -133,6 +131,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
+# The ``evaluation`` package sits beside ``app`` and is not installed with it.
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --strict-config"

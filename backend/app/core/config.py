@@ -178,12 +178,46 @@ class Settings(BaseSettings):
     # -- LLM response cache (design §6.8) ------------------------------------
     llm_cache_ttl_seconds: int = Field(default=6 * 60 * 60, gt=0)
 
+    # -- Paper Studio / PaperOrchestra (Phase 12) ----------------------------
+    #: Path to cloned paper-orchestra repository
+    paper_orchestra_path: str = Field(
+        default="../paper-orchestra-upstream",
+        min_length=1,
+        description="Path to PaperOrchestra repository",
+    )
+    #: Path to the ``templates`` directory within PaperOrchestra
+    paper_templates_path: str = Field(
+        default="../paper-orchestra-upstream/templates",
+        min_length=1,
+        description="Path to LaTeX templates",
+    )
+    #: Python interpreter used to run the upstream CLI. The upstream has its own
+    #: dependency set (OpenCV, Matplotlib, ...), installed apart from the backend's.
+    paper_orchestra_python: str = Field(default="python", min_length=1)
+    #: Base directory for paper artifacts (PDFs, LaTeX, ...). Empty means
+    #: ``<DATA_DIR>/papers``. The API and the paper worker must share this path.
+    paper_storage_path: str = Field(default="")
+    #: Maximum execution time for paper generation (seconds)
+    paper_generation_timeout_seconds: int = Field(
+        default=3600,
+        gt=0,
+        description="Timeout for paper generation (1 hour default)",
+    )
+    #: Worker lease duration for job processing
+    paper_worker_lease_minutes: int = Field(
+        default=60,
+        gt=0,
+        description="Worker lease duration for paper jobs",
+    )
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _normalise_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
 
     def model_post_init(self, __context: object) -> None:
+        if not self.paper_storage_path:
+            self.paper_storage_path = f"{self.data_dir.rstrip('/')}/papers"
         if self.is_production and self.jwt_secret == _DEFAULT_JWT_SECRET:
             raise ValueError("JWT_SECRET must be set to a non-default value in production.")
         if self.chunk_overlap_tokens >= self.chunk_tokens:

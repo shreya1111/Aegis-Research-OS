@@ -7,7 +7,6 @@ import animate from 'tailwindcss-animate';
  * red signals, violet fields, and solid offset shadows.
  */
 const config: Config = {
-  darkMode: ['class'],
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './lib/**/*.{ts,tsx}'],
   theme: {
     container: {

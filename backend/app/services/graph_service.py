@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from app.core.errors import NotFoundError, ValidationError
 from app.core.logging import get_logger
 from app.db.models.graph_edge import EdgeType, GraphEdge
 from app.db.models.graph_node import NodeType
@@ -260,7 +261,18 @@ class GraphService:
         weight: float = 1.0,
         metadata: dict[str, Any] | None = None,
     ) -> GraphEdge:
-        """Create a manual relationship between two nodes."""
+        """Create a manual relationship between two nodes of this project.
+
+        Both ends are checked against the project first. The foreign key alone only proves
+        that a node exists *somewhere*, so without this an editor could link to another
+        tenant's node (whose name a later node-details call would then return), and a
+        missing node surfaced as a 500 instead of a 404.
+        """
+        if source_node_id == target_node_id:
+            raise ValidationError("A node cannot be related to itself.")
+        for node_id in (source_node_id, target_node_id):
+            if await self._graph_repo.get_node_by_id(node_id, project_id) is None:
+                raise NotFoundError("Node not found.")
         return await self._graph_repo.get_or_create_edge(
             project_id=project_id,
             source_node_id=source_node_id,

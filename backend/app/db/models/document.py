@@ -15,7 +15,7 @@ from sqlalchemy import DateTime, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.models.base import Base, UUIDPrimaryKeyMixin
+from app.db.models.base import Base, UUIDPrimaryKeyMixin, str_enum
 
 if TYPE_CHECKING:
     from app.db.models.document_chunk import DocumentChunk
@@ -55,7 +55,7 @@ class Document(UUIDPrimaryKeyMixin, Base):
     )
     filename: Mapped[str] = mapped_column(String(500), nullable=False)
     status: Mapped[DocumentStatus] = mapped_column(
-        String(20),
+        str_enum(DocumentStatus, 20),
         nullable=False,
         default=DocumentStatus.PENDING,
     )

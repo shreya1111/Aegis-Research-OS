@@ -47,7 +47,7 @@ if (-not (Test-Path $VenvPython)) {
 
 Invoke-Gate 'backend · ruff check' $BackendDir { & $VenvPython -m ruff check . }
 Invoke-Gate 'backend · ruff format' $BackendDir { & $VenvPython -m ruff format --check . }
-Invoke-Gate 'backend · mypy' $BackendDir { & $VenvPython -m mypy app tests }
+Invoke-Gate 'backend · mypy' $BackendDir { & $VenvPython -m mypy app tests evaluation }
 Invoke-Gate 'backend · pytest' $BackendDir { & $VenvPython -m pytest -q }
 
 Invoke-Gate 'frontend · prettier' $FrontendDir { npm run format:check }

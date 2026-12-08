@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, str_enum
 
 if TYPE_CHECKING:
     from app.db.models.project import Project
@@ -41,9 +41,9 @@ class Report(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     project_id: Mapped[UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    type: Mapped[ReportType] = mapped_column(String(50), nullable=False)
+    type: Mapped[ReportType] = mapped_column(str_enum(ReportType, 50), nullable=False)
     status: Mapped[ReportStatus] = mapped_column(
-        String(20), nullable=False, default=ReportStatus.PENDING
+        str_enum(ReportStatus, 20), nullable=False, default=ReportStatus.PENDING
     )
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     content_markdown: Mapped[str | None] = mapped_column(Text)

@@ -22,7 +22,7 @@ import httpx
 
 from app.core.errors import LLMProviderError
 from app.core.llm.circuit_breaker import CircuitBreaker
-from app.core.llm.errors import FatalProviderError, TransientProviderError
+from app.core.llm.errors import FatalProviderError, QuotaExceededError, TransientProviderError
 from app.core.llm.provider import LLMResponse, Message, ModelTier, ToolCall
 from app.core.logging import get_logger
 
@@ -31,6 +31,22 @@ logger = get_logger(__name__)
 #: HTTP statuses worth retrying — request timeouts, rate limits, and server
 #: errors are transient; anything else (bad request, auth failure) is fatal.
 _RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+
+
+def _is_quota_error(response: httpx.Response) -> bool:
+    """True when a 429 means *the account is out of credit*, not *slow down*.
+
+    OpenAI reports both as 429; only the error code tells them apart.
+    """
+    try:
+        error = response.json().get("error") or {}
+    except ValueError:
+        return False
+    # OpenAI has used both `code: insufficient_quota` and, more recently,
+    # `type: insufficient_quota` with `code: credit_balance_exhausted`, so every
+    # identifying field is checked rather than just the first one present.
+    markers = " ".join(str(error.get(field) or "") for field in ("code", "type")).lower()
+    return any(word in markers for word in ("insufficient_quota", "credit", "billing"))
 
 
 class HttpChatCompletionsProvider:
@@ -78,8 +94,16 @@ class HttpChatCompletionsProvider:
         max_tokens: int,
         tools: list[dict[str, object]] | None = None,
     ) -> LLMResponse:
+        if not self._api_key:
+            # Fail with a clear message instead of sending an empty bearer token and
+            # reporting the provider's 401 as an outage. Checked before the breaker so
+            # a missing key never counts as a provider failure.
+            logger.error(
+                "llm.provider.not_configured",
+                extra={"event": "llm.provider.not_configured", "provider": self._provider_name},
+            )
+            raise LLMProviderError("The language model is not configured on this server.")
         self._circuit_breaker.before_call()
-
         model = self._model_by_tier[model_tier]
         payload: dict[str, object] = {
             "model": model,
@@ -91,6 +115,16 @@ class HttpChatCompletionsProvider:
 
         try:
             body = await self._call_with_retry(payload)
+        except QuotaExceededError as error:
+            # Not an outage, so the breaker stays closed; and retrying cannot help.
+            logger.error(
+                "llm.provider.quota_exceeded",
+                extra={"event": "llm.provider.quota_exceeded", "provider": self._provider_name},
+            )
+            raise LLMProviderError(
+                "The language model has run out of credit or quota. Ask the workspace "
+                "administrator to top up the provider account."
+            ) from error
         except (TransientProviderError, FatalProviderError) as error:
             self._circuit_breaker.on_failure()
             raise LLMProviderError(
@@ -140,6 +174,8 @@ class HttpChatCompletionsProvider:
         if response.status_code == 200:
             parsed: dict[str, object] = response.json()
             return parsed
+        if response.status_code == 429 and _is_quota_error(response):
+            raise QuotaExceededError("The provider account has no credit or quota left.")
         if response.status_code in _RETRYABLE_STATUS_CODES:
             raise TransientProviderError(f"Retryable HTTP {response.status_code}")
         raise FatalProviderError(f"Non-retryable HTTP {response.status_code}: {response.text}")

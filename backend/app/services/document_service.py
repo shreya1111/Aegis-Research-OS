@@ -8,13 +8,21 @@ run by a background task this service schedules.
 
 from __future__ import annotations
 
+import hashlib
 from uuid import UUID
 
 from app.core.config import Settings
-from app.core.errors import NotFoundError
-from app.db.models.document import Document
+from app.core.errors import ConflictError, NotFoundError
+from app.db.models.document import Document, DocumentStatus
 from app.db.repositories.document_repository import DocumentRepository
-from app.services.ingestion.validation import sanitise_filename, validate_upload
+from app.services.ingestion.validation import (
+    check_signature,
+    sanitise_filename,
+    validate_upload,
+)
+
+#: A document unfinished for this long is treated as stuck and may be retried.
+STALE_AFTER_SECONDS = 10 * 60
 
 
 class DocumentService:
@@ -58,6 +66,15 @@ class DocumentService:
             max_size_bytes=self._settings.max_upload_bytes,
         )
 
+        check_signature(mime_type, content)
+
+        content_sha256 = hashlib.sha256(content).hexdigest()
+        existing = await self._documents.find_by_content_hash(
+            project_id=project_id, content_sha256=content_sha256
+        )
+        if existing is not None:
+            raise ConflictError(f'This file was already uploaded as "{existing.filename}".')
+
         return await self._documents.create(
             project_id=project_id,
             filename=safe_filename,
@@ -70,8 +87,45 @@ class DocumentService:
                 "ocr_used": False,
                 "ocr_low_confidence": False,
                 "ocr_min_confidence": None,
+                "ocr_failed_pages": 0,
+                "paginated": True,
+                "content_sha256": content_sha256,
                 "failure_reason": None,
             },
+        )
+
+    def can_retry(self, document: Document, *, age_seconds: float) -> bool:
+        """A document can be reprocessed if it failed, or if it has been stuck
+        unfinished for long enough that its worker is certainly gone."""
+        if document.status == DocumentStatus.FAILED:
+            return True
+        return (
+            document.status in (DocumentStatus.PENDING, DocumentStatus.PROCESSING)
+            and age_seconds >= STALE_AFTER_SECONDS
+        )
+
+    async def reset_for_retry(self, document: Document) -> Document:
+        """Put a document back to `pending` with its failure cleared.
+
+        The upload facts (type, size, content hash) are kept; everything the
+        pipeline derives is dropped and recomputed by the next run.
+        """
+        metadata = {
+            "title": None,
+            "authors": [],
+            "page_count": None,
+            "mime_type": document.metadata_.get("mime_type", ""),
+            "size_bytes": document.metadata_.get("size_bytes", 0),
+            "ocr_used": False,
+            "ocr_low_confidence": False,
+            "ocr_min_confidence": None,
+            "ocr_failed_pages": 0,
+            "paginated": True,
+            "content_sha256": document.metadata_.get("content_sha256"),
+            "failure_reason": None,
+        }
+        return await self._documents.update_status(
+            document, status=DocumentStatus.PENDING, metadata=metadata
         )
 
     async def get_document(self, document_id: UUID, *, project_id: UUID) -> Document:

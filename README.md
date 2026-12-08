@@ -4,7 +4,7 @@ Autonomous multi-agent AI research assistant. Create a project workspace, upload
 sources, and ask research-grade questions: a coordinated set of specialised agents
 plans the work, retrieves evidence from your documents and the open academic web,
 verifies claims against those sources, and composes cited research artifacts you can
-export as PDF, DOCX, or LaTeX.
+export as PDF, DOCX, or LaTeX. **Paper Studio** drafts a LaTeX manuscript from a project's documents and notes.
 
 Three commitments shape the system:
 
@@ -24,7 +24,10 @@ Three commitments shape the system:
 | [`docs/architecture.md`](./docs/architecture.md) | Architecture at a glance, layering, delivered state |
 | [`docs/db-schema.md`](./docs/db-schema.md) | ER diagram, tables, indexing, multi-tenancy |
 | [`docs/agents.md`](./docs/agents.md) | The seven core agents: purpose, I/O, tier, tools |
-| [`docs/api-contract.md`](./docs/api-contract.md) | Endpoints, envelope, error codes, rate limits |
+| [`docs/api-contract.md`](./docs/api-contract.md) | Endpoints, roles, envelope, error codes, rate limits |
+| [`docs/paper-studio-user-guide.md`](./docs/paper-studio-user-guide.md) | Using Paper Studio: writing a paper, materials, generation, what to check |
+| [`docs/paper-studio.md`](./docs/paper-studio.md) | Running and testing Paper Studio: the worker, settings, security model, tests |
+| [`backend/evaluation/`](./backend/evaluation/README.md) | Gold-standard retrieval evaluation and the stack smoke test |
 
 ## Technology
 
@@ -96,7 +99,7 @@ npm run dev
 
 | Workspace | Gates |
 | --- | --- |
-| Backend | `ruff check`, `ruff format --check`, `mypy app tests`, `pytest` |
+| Backend | `ruff check`, `ruff format --check`, `mypy app tests evaluation`, `pytest` |
 | Frontend | `prettier --check`, `eslint`, `tsc --noEmit`, `vitest run`, `next build` |
 
 CI additionally audits dependencies (`pip-audit`, `npm audit`) and builds both Docker
@@ -112,6 +115,32 @@ docker compose --env-file .env -f deployment/docker-compose.yml -f deployment/do
   exec postgres psql -U aegis -d aegis -c "CREATE DATABASE aegis_test"
 ```
 
+## Paper Studio
+
+Paper Studio needs a separate worker, so it is an optional Compose overlay. Without it the pages
+and API work and generation jobs wait in the queue.
+
+```bash
+# Set GEMINI_API_KEY (or VERTEX_AI_PROJECT and VERTEX_AI_LOCATION) in .env, then:
+docker compose --env-file .env -f deployment/docker-compose.yml \
+  -f deployment/docker-compose.dev.yml -f deployment/docker-compose.paper.yml up -d
+```
+
+The worker image carries TeX Live and is large: build it on its own first
+(`… build paper-worker`). See [`docs/paper-studio.md`](./docs/paper-studio.md).
+
+## Evaluation and smoke test
+
+Two scripts under `backend/evaluation/` (run from `backend/`):
+
+```bash
+python -m evaluation.run_eval                    # retrieval precision@k, hit rate, MRR on a gold set
+python -m evaluation.run_eval --llm live         # also answer quality, latency, cost (spends LLM credit)
+python -m evaluation.smoke --base-url http://localhost:8000   # walks the main flows on a running stack
+```
+
+`run_eval` uses a throwaway database and the real embedding model; `smoke` exercises the deployed
+containers. See [`backend/evaluation/README.md`](./backend/evaluation/README.md) for the results so far.
 ## Configuration
 
 `.env.example` is the configuration contract (`deployment/.env.example` is an identical copy used by the setup scripts) — every variable documented
@@ -125,7 +154,7 @@ than mid-request. Only non-sensitive `NEXT_PUBLIC_`-prefixed values reach the br
 ```
 aegis-research-os/
 ├── frontend/          Next.js 15 App Router — app/ components/ lib/ types/ tests/
-├── backend/           FastAPI — app/{api,agents,core,db,schemas,services,workers}, tests/
+├── backend/           FastAPI — app/{api,agents,core,db,schemas,services,workers}, tests/, evaluation/
 ├── docs/              Architecture, schema, agent roster, API contract
 ├── deployment/        Compose files, Dockerfiles, reverse proxy, .env.example
 ├── scripts/           dev-setup, verify
@@ -152,7 +181,12 @@ aegis-research-os/
   run generated code on a non-POSIX host when `ENVIRONMENT=production`.
 - **Background jobs:** ingestion, reports, and analytics use FastAPI `BackgroundTasks`,
   which are not durable across a restart. Their status is stored in the database so a
-  stuck job is visible and can be re-run (design §R18).
+  stuck job is visible and can be re-run (design §R18); interrupted ingestion is marked failed
+  on startup and can be retried. Paper generation is queued in Postgres and run by a worker with
+  leases, so it survives restarts.
+- **Paper generation** runs a third-party tool as a subprocess: no shell, a scrubbed environment,
+  whitelisted options, and a download path that cannot leave its storage root. Details and the
+  tests that cover them are in [`docs/paper-studio.md`](./docs/paper-studio.md).
 
 ## Licence
 

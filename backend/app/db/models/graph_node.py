@@ -14,7 +14,7 @@ from sqlalchemy import ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, str_enum
 
 if TYPE_CHECKING:
     from app.db.models.graph_edge import GraphEdge
@@ -47,7 +47,7 @@ class GraphNode(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ForeignKey("projects.id", ondelete="CASCADE"),
         nullable=False,
     )
-    node_type: Mapped[NodeType] = mapped_column(String(50), nullable=False)
+    node_type: Mapped[NodeType] = mapped_column(str_enum(NodeType, 50), nullable=False)
     name: Mapped[str] = mapped_column(String(500), nullable=False)
     #: Additional node properties: affiliation, ORCID, topic keywords, etc.
     metadata_: Mapped[dict[str, Any]] = mapped_column(
@@ -56,9 +56,18 @@ class GraphNode(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
 
     # Relationships
     project: Mapped[Project] = relationship(back_populates="graph_nodes")
+    # Deleting a node deletes its edges. The database already says so (ON DELETE CASCADE);
+    # without `cascade` here the ORM first tries to set each edge's node id to NULL, which
+    # the NOT NULL column rejects, so removing any node that had a relationship failed.
     outgoing_edges: Mapped[list[GraphEdge]] = relationship(
-        foreign_keys="GraphEdge.source_node_id", back_populates="source_node"
+        foreign_keys="GraphEdge.source_node_id",
+        back_populates="source_node",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     incoming_edges: Mapped[list[GraphEdge]] = relationship(
-        foreign_keys="GraphEdge.target_node_id", back_populates="target_node"
+        foreign_keys="GraphEdge.target_node_id",
+        back_populates="target_node",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )

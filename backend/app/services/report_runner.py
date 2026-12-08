@@ -11,14 +11,17 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from app.core.config import get_settings
+from app.core.llm.registry import get_llm_provider
 from app.core.logging import get_logger
 from app.db.models.activity import ActivityAction
 from app.db.repositories.activity_repository import ActivityRepository
+from app.db.repositories.document_repository import DocumentRepository
 from app.db.repositories.notification_repository import NotificationRepository
 from app.db.repositories.report_repository import ReportRepository
 from app.db.session import new_db_session
 from app.services.activity_service import ActivityService
-from app.services.agent_service_mock import MockAgentService
+from app.services.agent_factory import build_agent_service
 from app.services.notification_service import NotificationService
 from app.services.report_service import ReportService
 
@@ -48,9 +51,12 @@ async def run_report_generation(
                 )
                 return
 
+            settings = get_settings()
             service = ReportService(
                 report_repository=report_repository,
-                agent_service=MockAgentService(),
+                agent_service=build_agent_service(session, settings),
+                llm_provider=get_llm_provider(settings),
+                document_repository=DocumentRepository(session),
             )
 
             succeeded = True

@@ -26,7 +26,29 @@ class DocumentMetadata(BaseModel):
     ocr_used: bool = False
     ocr_low_confidence: bool = False
     ocr_min_confidence: float | None = None
+    #: Pages where OCR was attempted but failed (rows predating this field read 0).
+    ocr_failed_pages: int = 0
+    #: ``False`` for DOCX, whose "pages" are heading sections.
+    paginated: bool = True
     failure_reason: str | None = None
+
+
+class ChunkRead(BaseModel):
+    """One stored chunk of a document, in reading order."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: UUID
+    chunk_index: int
+    content: str
+    source_ref: dict[str, object]
+
+
+class ChunkDetail(ChunkRead):
+    """A single chunk with the document it came from. Backs the citation viewer."""
+
+    document_id: UUID
+    document_filename: str
 
 
 class DocumentRead(BaseModel):

@@ -8,9 +8,8 @@ import { config } from '@/lib/config';
 
 import { NotificationsMenu } from '@/components/collaboration/NotificationsMenu';
 import { Button } from '@/components/ui/button';
-import { ThemeToggle } from '@/components/layout/ThemeToggle';
 
-/** Global top bar (design §5.2): logo, theme toggle, user menu. */
+/** Global top bar (design §5.2): logo, user menu. */
 export function TopBar(): React.JSX.Element {
   const { user, logout } = useAuth();
   const router = useRouter();
@@ -27,7 +26,6 @@ export function TopBar(): React.JSX.Element {
       </Link>
       <div className="flex items-center gap-3">
         {user && <NotificationsMenu />}
-        <ThemeToggle />
         {user && (
           <div className="flex items-center gap-3">
             <span className="text-small font-reading">{user.name}</span>

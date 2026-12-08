@@ -8,6 +8,8 @@ response never waits on processing.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from app.core.config import Settings
@@ -50,12 +52,17 @@ class IngestionPipeline:
         embedding_service: EmbeddingService,
         graph_service: GraphService | None = None,
         settings: Settings,
+        checkpoint: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._documents = document_repository
         self._chunks = chunk_repository
         self._embeddings = embedding_service
         self._graph_service = graph_service
         self._settings = settings
+        #: Commits the current transaction. Called once after ``processing`` is
+        #: set so other sessions (the status poll) can actually see it; without
+        #: it the whole run is one transaction and ``processing`` is invisible.
+        self._checkpoint = checkpoint
 
     def _parse(self, *, mime_type: str, content: bytes) -> ExtractedDocument:
         parser_name = _PARSERS.get(mime_type)
@@ -64,12 +71,33 @@ class IngestionPipeline:
                 content,
                 ocr_enabled=self._settings.ocr_enabled,
                 ocr_trigger_char_threshold=self._settings.ocr_trigger_char_threshold,
+                max_pages=self._settings.max_upload_pages,
             )
         if parser_name == "docx":
             return parse_docx(content)
         # Unreachable in practice: validate_upload() already restricted the
         # MIME type before a document row was ever created.
         raise ExtractionError(f"No parser available for MIME type '{mime_type}'.")
+
+    def _no_text_message(self, extracted: ExtractedDocument) -> str:
+        """Explain why a document produced no text, naming the likely cause.
+
+        An empty extraction used to be stored as ``ready`` with zero chunks, so a
+        scanned PDF without a working OCR engine looked processed yet could never
+        be searched. Better to fail loudly and say why.
+        """
+        if extracted.ocr_failed_pages:
+            return (
+                "No text could be extracted. This looks like a scanned document and OCR "
+                f"failed on {extracted.ocr_failed_pages} page(s); check that the OCR engine "
+                "(Tesseract) is installed on the server."
+            )
+        if not self._settings.ocr_enabled:
+            return (
+                "No text could be extracted. This looks like a scanned document, and OCR is "
+                "disabled on this server."
+            )
+        return "No text could be extracted from this document. It may be blank or image-only."
 
     async def run(self, document_id: UUID, *, project_id: UUID, content: bytes) -> None:
         """Process one uploaded document end to end.
@@ -93,10 +121,20 @@ class IngestionPipeline:
         mime_type = document.metadata_.get("mime_type", "")
         size_bytes = document.metadata_.get("size_bytes", len(content))
 
+        content_sha256 = document.metadata_.get("content_sha256")
+
         await self._documents.update_status(document, status=DocumentStatus.PROCESSING)
+        if self._checkpoint is not None:
+            await self._checkpoint()
 
         try:
-            extracted = self._parse(mime_type=mime_type, content=content)
+            # Parsing, OCR, tokenising and embedding are CPU-bound and
+            # synchronous. Running them on the event loop would freeze every
+            # other request for the whole duration, so each goes to a thread.
+            extracted = await asyncio.to_thread(self._parse, mime_type=mime_type, content=content)
+
+            if not extracted.has_text():
+                raise ExtractionError(self._no_text_message(extracted))
 
             if extracted.page_count > self._settings.max_upload_pages:
                 raise ExtractionError(
@@ -104,7 +142,8 @@ class IngestionPipeline:
                     f"{self._settings.max_upload_pages}-page limit."
                 )
 
-            chunks = chunk_document(
+            chunks = await asyncio.to_thread(
+                chunk_document,
                 extracted,
                 chunk_tokens=self._settings.chunk_tokens,
                 chunk_overlap_tokens=self._settings.chunk_overlap_tokens,
@@ -115,7 +154,9 @@ class IngestionPipeline:
             await self._chunks.delete_for_document(document_id)
 
             if chunks:
-                embeddings = self._embeddings.embed_texts([chunk.content for chunk in chunks])
+                embeddings = await asyncio.to_thread(
+                    self._embeddings.embed_texts, [chunk.content for chunk in chunks]
+                )
                 await self._chunks.bulk_create(
                     document_id=document_id,
                     project_id=project_id,
@@ -128,6 +169,7 @@ class IngestionPipeline:
                 mime_type=mime_type,
                 size_bytes=size_bytes,
                 ocr_confidence_threshold=self._settings.ocr_confidence_threshold,
+                content_sha256=content_sha256,
             )
             await self._documents.update_status(
                 document, status=DocumentStatus.READY, metadata=metadata
@@ -169,7 +211,10 @@ class IngestionPipeline:
         except ExtractionError as exc:
             await self._chunks.delete_for_document(document_id)
             metadata = build_failure_metadata(
-                mime_type=mime_type, size_bytes=size_bytes, failure_reason=str(exc)
+                mime_type=mime_type,
+                size_bytes=size_bytes,
+                failure_reason=str(exc),
+                content_sha256=content_sha256,
             )
             await self._documents.update_status(
                 document, status=DocumentStatus.FAILED, metadata=metadata
@@ -191,6 +236,7 @@ class IngestionPipeline:
                 mime_type=mime_type,
                 size_bytes=size_bytes,
                 failure_reason="An unexpected error occurred while processing this document.",
+                content_sha256=content_sha256,
             )
             await self._documents.update_status(
                 document, status=DocumentStatus.FAILED, metadata=metadata

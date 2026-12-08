@@ -17,6 +17,7 @@ from app.agents.tracing import traced_step
 from app.core.llm.provider import Message
 from app.services.retrieval.citation import (
     build_citation_map,
+    strip_unresolved_markers,
     to_message_citations,
     validate_citations,
 )
@@ -63,6 +64,14 @@ _CRITIC_PROMPT = (
     "improvement, or 'INSUFFICIENT_EVIDENCE: <reason>' if more retrieval is "
     "needed."
 )
+
+
+def _reason(verdict: str, label: str) -> str:
+    """The Critic's explanation, with its leading `LABEL:` removed."""
+    stripped = verdict.strip()
+    prefix = f"{label}:"
+    text = stripped[len(prefix) :] if stripped.upper().startswith(prefix) else stripped
+    return text.strip() or "The draft needs improvement."
 
 
 def _parse_subtasks(text: str) -> tuple[list[Subtask], bool]:
@@ -152,7 +161,11 @@ async def retrieval_node(state: AgentRunState, deps: AgentDeps) -> dict[str, obj
 
     async def retrieve_internal() -> list[RetrievedChunk]:
         return await hybrid_search(
-            HybridSearchInput(query=subtask.description, project_id=state["project_id"]),
+            HybridSearchInput(
+                query=subtask.description,
+                project_id=state["project_id"],
+                filters=state.get("filters"),
+            ),
             retrieval_service=deps.retrieval_service,
         )
 
@@ -268,6 +281,14 @@ async def synthesis_node(state: AgentRunState, deps: AgentDeps) -> dict[str, obj
     citation_map = state["citation_map"]
     context_block = "\n\n".join(citation_map.as_context_blocks())
     flagged = state.get("flagged_claims") or []
+    feedback = state.get("revision_feedback")
+    rejected = state.get("draft_answer", "")
+    revision_block = (
+        f"\n\nYour previous draft was rejected.\nRejected draft:\n{rejected}\n\n"
+        f"Reason: {feedback}\nWrite a corrected answer."
+        if feedback
+        else ""
+    )
     flagged_block = (
         "\n\nThe Fact-Checker flagged these claims as unsupported by the retrieved "
         "sources — do not restate them as fact:\n" + "\n".join(f"- {claim}" for claim in flagged)
@@ -285,6 +306,7 @@ async def synthesis_node(state: AgentRunState, deps: AgentDeps) -> dict[str, obj
                     f"Subtask summaries:\n{summaries_block}\n\n"
                     f"Available sources:\n{context_block}"
                     f"{flagged_block}"
+                    f"{revision_block}"
                 ),
             ),
         ]
@@ -339,9 +361,15 @@ async def critic_node(state: AgentRunState, deps: AgentDeps) -> dict[str, object
         # Citation validation failure always routes through the same
         # bounded regeneration path as an explicit "REVISE" verdict
         # (design §4.6 rule 2: the cap lives in state, not in a prompt).
+        invented = ", ".join(f"[{marker}]" for marker in dict.fromkeys(_unresolved))
+        valid = ", ".join(f"[{marker}]" for marker in state["citation_map"].entries)
         return {
             "critic_verdict": "revise",
             "synthesis_retry_count": synthesis_retry_count + 1,
+            "revision_feedback": (
+                f"It cited sources that do not exist: {invented}. "
+                f"The only valid markers are: {valid}. Cite only those."
+            ),
         }
 
     is_insufficient = verdict.strip().upper().startswith("INSUFFICIENT_EVIDENCE")
@@ -362,6 +390,7 @@ async def critic_node(state: AgentRunState, deps: AgentDeps) -> dict[str, object
         ]
         return {
             "critic_verdict": "insufficient_evidence",
+            "revision_feedback": _reason(verdict, "INSUFFICIENT_EVIDENCE"),
             "retrieval_retry_count": retrieval_retry_count + 1,
             "subtasks": reopened_subtasks,
             "active_subtask_index": 0 if reopened_subtasks else None,
@@ -375,12 +404,19 @@ async def critic_node(state: AgentRunState, deps: AgentDeps) -> dict[str, object
         return {
             "critic_verdict": "revise",
             "synthesis_retry_count": synthesis_retry_count + 1,
+            "revision_feedback": _reason(verdict, "REVISE"),
         }
 
     # Either approved outright, or a retry cap was already exhausted — the
     # run accepts the current draft rather than looping forever (design
     # §4.6 rule 2), same graceful-degradation posture as citation warnings
     # in Phase 4.
+    if not all_valid:
+        # The retries are spent and the draft still cites sources that were never
+        # retrieved. Show the answer without those references (flagged), never
+        # with them: a citation to a non-existent source must not look like evidence.
+        draft = strip_unresolved_markers(draft, state["citation_map"])
+        citations = to_message_citations(draft, state["citation_map"])
     return {
         "critic_verdict": "approved",
         "final_answer": draft,

@@ -4,8 +4,9 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '@/lib/api/client';
-import { deleteDocument, listDocuments, uploadDocument } from '@/lib/api/documents';
+import { deleteDocument, listDocuments, retryDocument, uploadDocument } from '@/lib/api/documents';
 import { useAuth } from '@/lib/auth/auth-context';
+import { useProjectRole } from '@/lib/projects/use-project-role';
 import { useToast } from '@/lib/toast/toast-context';
 import type { Document } from '@/types/api';
 
@@ -32,11 +33,13 @@ export default function ProjectDocumentsPage(): React.JSX.Element {
   const projectId = params.id;
   const { getValidAccessToken } = useAuth();
   const { notify } = useToast();
+  const { canEdit, isLoading: isRoleLoading } = useProjectRole(projectId);
 
   const [documents, setDocuments] = useState<Document[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [isUploading, setIsUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
 
   const fetchDocuments = useCallback(
@@ -134,6 +137,30 @@ export default function ProjectDocumentsPage(): React.JSX.Element {
     [getValidAccessToken, notify],
   );
 
+  const handleRetry = useCallback(
+    async (documentId: string) => {
+      setRetryingId(documentId);
+      try {
+        const token = await getValidAccessToken();
+        if (!token) {
+          notify('error', 'Your session has expired. Please sign in again.');
+          return;
+        }
+        const updated = await retryDocument(token, documentId);
+        setDocuments((current) => current.map((doc) => (doc.id === documentId ? updated : doc)));
+        notify('info', 'Processing started again.');
+      } catch (caught) {
+        notify(
+          'error',
+          caught instanceof ApiError ? caught.message : 'Could not retry the document.',
+        );
+      } finally {
+        setRetryingId(null);
+      }
+    },
+    [getValidAccessToken, notify],
+  );
+
   return (
     <div className="container flex flex-col gap-6 py-10">
       <div>
@@ -143,7 +170,15 @@ export default function ProjectDocumentsPage(): React.JSX.Element {
         </p>
       </div>
 
-      <DocumentDropzone onFilesSelected={handleUpload} disabled={isUploading} />
+      {canEdit ? (
+        <DocumentDropzone onFilesSelected={handleUpload} disabled={isUploading} />
+      ) : (
+        !isRoleLoading && (
+          <p className="text-small text-muted-foreground">
+            You have read-only access to this project, so documents cannot be added or changed.
+          </p>
+        )
+      )}
 
       {loadState === 'loading' && (
         <div className="flex flex-col gap-3">
@@ -182,6 +217,9 @@ export default function ProjectDocumentsPage(): React.JSX.Element {
               document={document}
               isDeleting={deletingId === document.id}
               onDelete={handleDelete}
+              onRetry={handleRetry}
+              isRetrying={retryingId === document.id}
+              canEdit={canEdit}
             />
           ))}
         </ul>

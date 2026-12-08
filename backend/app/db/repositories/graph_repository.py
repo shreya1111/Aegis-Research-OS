@@ -246,7 +246,9 @@ class GraphRepository:
     ) -> list[GraphNode]:
         """Search for nodes by name within a project."""
         stmt = select(GraphNode).where(
-            GraphNode.project_id == project_id, func.lower(GraphNode.name).contains(query.lower())
+            GraphNode.project_id == project_id,
+            # autoescape: `%` and `_` in the search text are literal characters, not wildcards.
+            func.lower(GraphNode.name).contains(query.lower(), autoescape=True),
         )
 
         if node_type:

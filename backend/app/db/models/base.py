@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from enum import Enum as PyEnum
 
-from sqlalchemy import DateTime
+from sqlalchemy import DateTime, Enum
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -33,4 +34,22 @@ class CreatedAtMixin:
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         nullable=False,
+    )
+
+
+def str_enum(enum_class: type[PyEnum], length: int) -> Enum:
+    """A VARCHAR column whose values load back as `enum_class` members.
+
+    A model that annotates a column as an enum but declares it as a plain `String`
+    gets bare strings when a row is *loaded* (members are only kept on objects built in
+    memory), so `row.kind.value` raises `AttributeError` against a real database while
+    passing every in-memory test. This stores exactly what `String(length)` stored, so no
+    migration is needed, and returns the enum.
+    """
+    return Enum(
+        enum_class,
+        native_enum=False,
+        create_constraint=False,
+        length=length,
+        values_callable=lambda members: [member.value for member in members],
     )

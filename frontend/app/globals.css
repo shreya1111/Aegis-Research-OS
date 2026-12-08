@@ -86,53 +86,6 @@
     --ring: 55 100% 50%; /* yellow focus */
   }
 
-  .dark {
-    /* Dark theme: inverted with deep tones, maintaining brutalist aesthetic */
-    --dp-color-ground: #1a1510;
-    --dp-color-ink: #fff5d6;
-    --dp-color-emphasis: #ffed00;
-    --dp-color-signal: #ff4332;
-    --dp-color-field: #4a3a66;
-    --dp-color-contrast: #0a0a0a;
-
-    --background: 30 24% 8%;
-    --foreground: 48 100% 92%;
-
-    --card: 0 0% 6%;
-    --card-foreground: 48 100% 92%;
-
-    --popover: 0 0% 6%;
-    --popover-foreground: 48 100% 92%;
-
-    --primary: 55 100% 50%;
-    --primary-foreground: 0 0% 0%;
-
-    --secondary: 263 35% 30%;
-    --secondary-foreground: 48 100% 92%;
-
-    --muted: 30 20% 15%;
-    --muted-foreground: 48 50% 70%;
-
-    --accent: 55 100% 50%;
-    --accent-foreground: 0 0% 0%;
-
-    --destructive: 4 100% 60%;
-    --destructive-foreground: 0 0% 0%;
-
-    --success: 142 60% 45%;
-    --success-foreground: 0 0% 0%;
-
-    --warning: 38 92% 50%;
-    --warning-foreground: 0 0% 0%;
-
-    --info: 48 100% 92%;
-    --info-foreground: 0 0% 0%;
-
-    --border: 48 100% 92%;
-    --input: 48 100% 92%;
-    --ring: 55 100% 50%;
-  }
-
   * {
     @apply border-border;
   }

@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.document import Document
@@ -31,6 +31,7 @@ class DocumentChunkRepository:
         document_ids: list[UUID] | None,
         uploaded_after: datetime | None,
         uploaded_before: datetime | None,
+        section_contains: str | None = None,
     ) -> list[ColumnElement[bool]]:
         """Build the metadata predicates shared by both retrieval queries
         (design §8.6: filters shrink the candidate set inside the query)."""
@@ -43,6 +44,18 @@ class DocumentChunkRepository:
                 predicates.append(Document.uploaded_at >= uploaded_after)
             if uploaded_before is not None:
                 predicates.append(Document.uploaded_at <= uploaded_before)
+        if section_contains:
+            # Escape LIKE wildcards so the term is matched literally.
+            escaped = section_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            # ``section`` is the chunk's first heading; ``sections`` lists every
+            # heading when a chunk spans several.
+            predicates.append(
+                or_(
+                    DocumentChunk.source_ref["section"].astext.ilike(pattern, escape="\\"),
+                    DocumentChunk.source_ref["sections"].astext.ilike(pattern, escape="\\"),
+                )
+            )
         return predicates
 
     async def semantic_search(
@@ -54,6 +67,7 @@ class DocumentChunkRepository:
         document_ids: list[UUID] | None = None,
         uploaded_after: datetime | None = None,
         uploaded_before: datetime | None = None,
+        section_contains: str | None = None,
     ) -> list[tuple[DocumentChunk, str]]:
         """Cosine-similarity search, project-scoped, ordered nearest-first
         (design §4.2, §8.6). Returns chunks paired with their document's
@@ -74,6 +88,7 @@ class DocumentChunkRepository:
                     document_ids=document_ids,
                     uploaded_after=uploaded_after,
                     uploaded_before=uploaded_before,
+                    section_contains=section_contains,
                 ),
             )
             .order_by(distance)
@@ -91,6 +106,7 @@ class DocumentChunkRepository:
         document_ids: list[UUID] | None = None,
         uploaded_after: datetime | None = None,
         uploaded_before: datetime | None = None,
+        section_contains: str | None = None,
     ) -> list[tuple[DocumentChunk, str]]:
         """Postgres full-text search over ``content_tsv``, ranked by
         ``ts_rank`` (design §7.4, §8.6) — the keyword half of hybrid
@@ -108,6 +124,7 @@ class DocumentChunkRepository:
                     document_ids=document_ids,
                     uploaded_after=uploaded_after,
                     uploaded_before=uploaded_before,
+                    section_contains=section_contains,
                 ),
             )
             .order_by(rank.desc())
@@ -115,6 +132,37 @@ class DocumentChunkRepository:
         )
         result = await self._session.execute(statement)
         return [(row[0], row[1]) for row in result.all()]
+
+    async def list_for_document(
+        self, document_id: UUID, *, project_id: UUID, offset: int, limit: int
+    ) -> list[DocumentChunk]:
+        """One page of a document's chunks in reading order, project-scoped."""
+        statement = (
+            select(DocumentChunk)
+            .where(
+                DocumentChunk.document_id == document_id,
+                DocumentChunk.project_id == project_id,
+            )
+            .order_by(DocumentChunk.chunk_index)
+            .offset(offset)
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return list(result.scalars().all())
+
+    async def get_with_filename(self, chunk_id: UUID) -> tuple[DocumentChunk, str] | None:
+        """A chunk and its document's filename, looked up by id alone.
+
+        The caller must authorise on ``chunk.project_id`` before returning it
+        (the route does, through the shared project-access helper).
+        """
+        statement = (
+            select(DocumentChunk, Document.filename)
+            .join(Document, DocumentChunk.document_id == Document.id)
+            .where(DocumentChunk.id == chunk_id)
+        )
+        row = (await self._session.execute(statement)).first()
+        return (row[0], row[1]) if row else None
 
     async def get_by_ids_for_project(
         self, chunk_ids: list[UUID], *, project_id: UUID
@@ -172,6 +220,9 @@ class DocumentChunkRepository:
         await self._session.flush()
 
     async def count_for_document(self, document_id: UUID) -> int:
-        statement = select(DocumentChunk).where(DocumentChunk.document_id == document_id)
-        result = await self._session.execute(statement)
-        return len(result.scalars().all())
+        statement = (
+            select(func.count())
+            .select_from(DocumentChunk)
+            .where(DocumentChunk.document_id == document_id)
+        )
+        return int((await self._session.execute(statement)).scalar_one())

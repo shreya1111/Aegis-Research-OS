@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from app.api.deps import (
     CurrentUserDep,
     DbSessionDep,
+    LLMProviderDep,
     MembershipServiceDep,
     ProjectServiceDep,
 )
@@ -20,7 +21,6 @@ from app.db.models.report import Report
 from app.db.repositories.report_repository import ReportRepository
 from app.schemas.common import ApiResponse
 from app.schemas.report import ReportCreate, ReportRead
-from app.services.agent_service_mock import MockAgentService
 from app.services.export_service import ExportFormat, ExportService
 from app.services.report_runner import run_report_generation
 from app.services.report_service import ReportService
@@ -29,17 +29,12 @@ router = APIRouter(tags=["reports"])
 
 
 def _get_report_service(session: DbSessionDep) -> ReportService:
-    """Build a ReportService with its dependencies.
+    """A ReportService for the operations that need only the database.
 
-    Generation still runs on the Phase 6 mock (see ``agent_service_mock``), so an
-    artifact is templated rather than retrieved from the project corpus. Swapping
-    in the real ``AgentService`` is a one-line change in the runner once the
-    artifact path is wired to the agent graph.
+    Generating a report happens in `run_report_generation`, which builds the full
+    pipeline; writing a summary adds an LLM provider (see `generate_summary`).
     """
-    return ReportService(
-        report_repository=ReportRepository(session),
-        agent_service=MockAgentService(),
-    )
+    return ReportService(report_repository=ReportRepository(session))
 
 
 async def _report_for_caller(
@@ -208,6 +203,7 @@ async def generate_summary(
     session: DbSessionDep,
     project_service: ProjectServiceDep,
     membership_service: MembershipServiceDep,
+    llm_provider: LLMProviderDep,
 ) -> ApiResponse[str]:
     """Generate a 1-page executive summary of the report using AI."""
     report = await _report_for_caller(
@@ -221,5 +217,7 @@ async def generate_summary(
     if report.status != "completed" or not report.content_markdown:
         raise ValidationError("Report must be completed before generating a summary.")
 
-    summary = await _get_report_service(session).generate_executive_summary(report)
+    summary = await ReportService(
+        report_repository=ReportRepository(session), llm_provider=llm_provider
+    ).generate_executive_summary(report)
     return ok(summary)

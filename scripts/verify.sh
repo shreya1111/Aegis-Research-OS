@@ -18,7 +18,7 @@ fi
 cd "${BACKEND_DIR}"
 gate 'backend · ruff check'; "${VENV_PYTHON}" -m ruff check .
 gate 'backend · ruff format'; "${VENV_PYTHON}" -m ruff format --check .
-gate 'backend · mypy'; "${VENV_PYTHON}" -m mypy app tests
+gate 'backend · mypy'; "${VENV_PYTHON}" -m mypy app tests evaluation
 gate 'backend · pytest'; "${VENV_PYTHON}" -m pytest -q
 
 cd "${FRONTEND_DIR}"

@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -23,6 +24,25 @@ from app.core.llm.provider import LLMProvider, Message
 from app.db.repositories.analytics_repository import AnalyticsRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _json_safe(value: Any) -> Any:
+    """`value` with every NaN or infinity replaced by `None`.
+
+    Python's `json` happily writes `NaN`, but PostgreSQL's JSONB rejects it, so one empty
+    column (a mean of nothing) used to make the whole save fail.
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+class DatasetRejectedError(ValueError):
+    """The file is not a usable dataset; the message is safe to show to the user."""
 
 
 def _numeric_stat(series: pd.Series[Any], statistic: str) -> float | None:
@@ -50,8 +70,14 @@ class AnalyticsService:
     ) -> dict[str, Any]:
         """Profile a CSV dataset: detect types, generate summary statistics."""
         try:
-            # Read CSV
-            df = pd.read_csv(io.BytesIO(csv_content))
+            try:
+                df = pd.read_csv(io.BytesIO(csv_content))
+            except UnicodeDecodeError:
+                raise DatasetRejectedError("The file is not a UTF-8 text CSV.") from None
+            except (pd.errors.EmptyDataError, pd.errors.ParserError) as error:
+                raise DatasetRejectedError("The file could not be read as a CSV.") from error
+            if df.empty:
+                raise DatasetRejectedError("The CSV has a header but no data rows.")
 
             # Basic info
             row_count, column_count = df.shape
@@ -98,14 +124,22 @@ class AnalyticsService:
                 dataset_id,
                 row_count=row_count,
                 column_count=column_count,
-                profile_data=profile,
+                profile_data=_json_safe(profile),
             )
 
             return profile
 
         except Exception as exc:
             logger.error(f"Failed to profile dataset {dataset_id}: {exc}")
-            await self._repo.mark_dataset_failed(dataset_id, str(exc))
+            # A failed save leaves the session unusable until it is rolled back; without
+            # this the dataset was never marked failed and stayed `pending` forever.
+            await self._repo.rollback()
+            reason = (
+                str(exc)
+                if isinstance(exc, DatasetRejectedError)
+                else "The file could not be profiled."
+            )
+            await self._repo.mark_dataset_failed(dataset_id, reason)
             raise ValidationError("Failed to profile CSV.") from exc
 
     async def analyze_dataset(
@@ -141,8 +175,8 @@ class AnalyticsService:
             await self._repo.update_analysis_result(
                 analysis_id,
                 analysis_code=analysis_code,
-                result_data=result_data,
-                chart_data=chart_data,
+                result_data=_json_safe(result_data),
+                chart_data=_json_safe(chart_data),
                 explanation=explanation,
             )
 
@@ -155,7 +189,14 @@ class AnalyticsService:
 
         except Exception as exc:
             logger.error(f"Failed to analyze dataset: {exc}")
-            await self._repo.mark_analysis_failed(analysis_id, str(exc))
+            await self._repo.rollback()
+            # ValidationError messages are already written for the user; anything else is not.
+            reason = (
+                exc.message
+                if isinstance(exc, ValidationError)
+                else "The analysis could not be completed."
+            )
+            await self._repo.mark_analysis_failed(analysis_id, reason)
             raise ValidationError("Analysis failed.") from exc
 
     async def _generate_analysis_code(

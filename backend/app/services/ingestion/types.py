@@ -23,6 +23,10 @@ class ExtractedPage:
     #: Section/heading title if the parser could determine one (DOCX headings;
     #: best-effort for PDF). ``None`` when unavailable.
     section: str | None = None
+    #: OCR was attempted for this page and failed (for example, Tesseract is not
+    #: installed). The page then holds whatever sparse digital text it had, so it
+    #: must be flagged rather than silently treated as read.
+    ocr_failed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +37,9 @@ class ExtractedDocument:
     #: Best-effort metadata (design §8.4). Never authoritative.
     title: str | None = None
     authors: list[str] = field(default_factory=list)
+    #: ``False`` for formats without real pages (DOCX): ``page_number`` is then
+    #: a logical section index and must not be cited as "p.N".
+    paginated: bool = True
 
     @property
     def page_count(self) -> int:
@@ -41,6 +48,13 @@ class ExtractedDocument:
     @property
     def used_ocr(self) -> bool:
         return any(page.used_ocr for page in self.pages)
+
+    @property
+    def ocr_failed_pages(self) -> int:
+        return sum(1 for page in self.pages if page.ocr_failed)
+
+    def has_text(self) -> bool:
+        return any(page.text.strip() for page in self.pages)
 
     def min_ocr_confidence(self) -> float | None:
         """Lowest per-page OCR confidence across the document, or ``None`` if

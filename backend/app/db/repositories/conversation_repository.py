@@ -51,6 +51,29 @@ class ConversationRepository:
             return existing
         return await self.create(project_id=project_id)
 
+    async def get_latest(self, *, project_id: UUID) -> Conversation | None:
+        """The project's most recent conversation, or `None` if there is none.
+
+        Unlike :meth:`get_or_create_default` this never writes, so merely opening
+        the chat page does not create an empty conversation.
+        """
+        statement = (
+            select(Conversation)
+            .where(Conversation.project_id == project_id)
+            .order_by(Conversation.created_at.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
+    async def list_for_project(self, *, project_id: UUID, limit: int = 50) -> list[Conversation]:
+        statement = (
+            select(Conversation)
+            .where(Conversation.project_id == project_id)
+            .order_by(Conversation.created_at.desc())
+            .limit(limit)
+        )
+        return list((await self._session.execute(statement)).scalars().all())
+
     async def set_title_if_unset(self, conversation: Conversation, title: str) -> None:
         if conversation.title is None:
             conversation.title = title[:300]

@@ -70,6 +70,20 @@ class ProjectService:
             raise NotFoundError("Project not found.")
         return project
 
+    async def update_project(
+        self, project_id: UUID, *, owner_id: UUID, changes: dict[str, str | None]
+    ) -> Project:
+        """Rename or re-describe a project the caller owns.
+
+        Raises
+        ------
+        NotFoundError
+            If the caller does not own the project (indistinguishable from it
+            not existing, design §9.3 rule 4).
+        """
+        project = await self.get_project(project_id, owner_id=owner_id)
+        return await self._projects.update(project, changes)
+
     async def delete_project(self, project_id: UUID, *, owner_id: UUID) -> None:
         """Delete a project the caller owns; cascades to all its content (FR-B4)."""
         project = await self.get_project(project_id, owner_id=owner_id)

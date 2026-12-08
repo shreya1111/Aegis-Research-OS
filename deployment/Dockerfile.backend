@@ -54,8 +54,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 1001 aegis \
     && useradd --system --uid 1001 --gid aegis --create-home aegis \
-    && mkdir -p /var/cache/aegis/models \
-    && chown -R aegis:aegis /var/cache/aegis
+    && mkdir -p /var/cache/aegis/models /var/lib/aegis/papers /var/lib/aegis/data \
+    && chown -R aegis:aegis /var/cache/aegis /var/lib/aegis
 
 COPY --from=builder /opt/venv /opt/venv
 

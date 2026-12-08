@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from app.db.models.document import Document
     from app.db.models.graph_edge import GraphEdge
     from app.db.models.graph_node import GraphNode
+    from app.db.models.paper import Paper
     from app.db.models.report import Report
     from app.db.models.user import User
 
@@ -68,4 +69,9 @@ class Project(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="AnalyticsDataset.created_at.desc()",
+    )
+    papers: Mapped[list[Paper]] = relationship(
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="Paper.created_at.desc()",
     )

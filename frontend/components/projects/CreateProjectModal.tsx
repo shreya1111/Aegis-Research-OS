@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { ApiError } from '@/lib/api/client';
 import { createProject } from '@/lib/api/projects';
 import { useAuth } from '@/lib/auth/auth-context';
+import { PROJECT_DESCRIPTION_MAX, PROJECT_TITLE_MAX } from '@/lib/projects/limits';
+import { useToast } from '@/lib/toast/toast-context';
 
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -20,6 +22,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import type { Project } from '@/types/api';
 
 export interface CreateProjectModalProps {
@@ -32,6 +35,7 @@ export function CreateProjectModal({
   trigger,
 }: CreateProjectModalProps): React.JSX.Element {
   const { getValidAccessToken } = useAuth();
+  const { notify } = useToast();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -57,13 +61,16 @@ export function CreateProjectModal({
         return;
       }
       const project = await createProject(token, {
-        title,
+        title: title.trim(),
         description: description.trim() ? description.trim() : undefined,
       });
       onCreated(project);
+      notify('success', `Project "${project.title}" created.`);
       resetAndClose();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not create the project.');
+      const message = caught instanceof ApiError ? caught.message : 'Could not create the project.';
+      setError(message);
+      notify('error', message);
     } finally {
       setIsSubmitting(false);
     }
@@ -87,6 +94,7 @@ export function CreateProjectModal({
             <Input
               id="project-title"
               required
+              maxLength={PROJECT_TITLE_MAX}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="e.g. Literature review on transformer efficiency"
@@ -95,11 +103,17 @@ export function CreateProjectModal({
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="project-description">Description (optional)</Label>
-            <Input
+            <Textarea
               id="project-description"
+              rows={4}
+              maxLength={PROJECT_DESCRIPTION_MAX}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
+              aria-describedby="project-description-count"
             />
+            <p id="project-description-count" className="text-metadata text-muted-foreground">
+              {description.length} / {PROJECT_DESCRIPTION_MAX}
+            </p>
           </div>
 
           <DialogFooter>

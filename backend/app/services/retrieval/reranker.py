@@ -10,11 +10,16 @@ toggleable (design §8.7).
 from __future__ import annotations
 
 from functools import lru_cache
-
-from sentence_transformers import CrossEncoder
+from typing import TYPE_CHECKING
 
 from app.core.logging import get_logger
 from app.services.retrieval.types import RetrievedChunk
+
+if TYPE_CHECKING:
+    from sentence_transformers import CrossEncoder
+
+if TYPE_CHECKING:
+    from sentence_transformers import CrossEncoder
 
 logger = get_logger(__name__)
 
@@ -24,6 +29,13 @@ def _cached_cross_encoder(model_name: str) -> CrossEncoder:
     logger.info(
         "reranker.model.loading", extra={"event": "reranker.model.loading", "model": model_name}
     )
+    # Imported here, not at module level: the package is heavy and is only needed
+    # when re-ranking is actually switched on.
+    from sentence_transformers import CrossEncoder
+
+    # Imported here, not at module level: the package is heavy and is only needed
+    # when re-ranking is actually switched on.
+
     encoder: CrossEncoder = CrossEncoder(model_name)
     logger.info(
         "reranker.model.loaded", extra={"event": "reranker.model.loaded", "model": model_name}

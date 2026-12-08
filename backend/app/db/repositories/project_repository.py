@@ -111,6 +111,16 @@ class ProjectRepository:
 
         return list(items_result.scalars().all()), int(total_result.scalar_one())
 
+    async def update(self, project: Project, changes: dict[str, str | None]) -> Project:
+        """Apply ``changes`` (already validated) and flush."""
+        for field, value in changes.items():
+            setattr(project, field, value)
+        await self._session.flush()
+        # ``onupdate`` columns are expired by the flush; reload so the caller can
+        # serialise the row without a lazy load outside the async context.
+        await self._session.refresh(project)
+        return project
+
     async def delete(self, project: Project) -> None:
         """Delete a project. Cascades to its content at the database level."""
         await self._session.delete(project)

@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import lru_cache
 
+from fastapi import Request
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import Settings, get_settings
+from app.db.commit_middleware import register_session
 
 
 @lru_cache(maxsize=1)
@@ -33,14 +35,20 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(bind=get_engine(), expire_on_commit=False, autoflush=False)
 
 
-async def get_db_session() -> AsyncIterator[AsyncSession]:
+async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
     """FastAPI dependency yielding one session per request.
 
     Commits on success, rolls back on any exception, and always closes — a
     handler never manages transaction boundaries directly.
+
+    The commit below runs only after the response has been sent, which let a client
+    read before the write landed. `CommitBeforeResponseMiddleware` therefore commits
+    this same session just before the response starts; this commit is then a no-op
+    backstop (and the one that runs for streaming routes that opt out).
     """
     session_factory = get_session_factory()
     async with session_factory() as session:
+        register_session(request, session)
         try:
             yield session
             await session.commit()

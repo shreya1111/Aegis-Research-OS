@@ -4,6 +4,7 @@ import {
   History,
   MessageSquare,
   Network,
+  PenTool,
   ScrollText,
   Settings,
   type LucideIcon,
@@ -25,6 +26,7 @@ export const PROJECT_NAV_ITEMS: readonly ProjectNavItem[] = [
   { segment: 'graph', label: 'Knowledge Graph', icon: Network },
   { segment: 'analytics', label: 'Analytics', icon: BarChart3 },
   { segment: 'reports', label: 'Reports', icon: ScrollText },
+  { segment: 'papers', label: 'Paper Studio', icon: PenTool },
   { segment: 'activity', label: 'Activity', icon: History },
   { segment: 'settings', label: 'Settings', icon: Settings },
 ];

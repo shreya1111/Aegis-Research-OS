@@ -45,6 +45,12 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=1)
 
 
+class LogoutRequest(BaseModel):
+    """Optional payload for ``POST /auth/logout``: the refresh token to revoke."""
+
+    refresh_token: str | None = None
+
+
 class UserProfile(BaseModel):
     """Public-facing user representation. Never includes the password hash."""
 

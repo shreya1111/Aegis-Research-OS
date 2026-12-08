@@ -7,13 +7,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '@/lib/api/client';
 import { getProject } from '@/lib/api/projects';
 import { useAuth } from '@/lib/auth/auth-context';
-import { cn } from '@/lib/utils/cn';
 import type { Project } from '@/types/api';
 
 import { Skeleton } from '@/components/feedback/Skeleton';
 import { SideNav } from '@/components/layout/SideNav';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from '@/components/ui/sheet';
 
 export interface ProjectShellProps {
   projectId: string;
@@ -78,7 +84,7 @@ export function ProjectShell({ projectId, children }: ProjectShellProps): React.
   return (
     <div className="flex flex-1 flex-col">
       {/* Breadcrumb + mobile nav toggle */}
-      <div className="flex items-center gap-3 border-b px-4 py-3 lg:px-6">
+      <div className="flex items-center gap-3 border-b-divider border-foreground px-4 py-3 lg:px-6">
         <Button
           type="button"
           variant="ghost"
@@ -90,7 +96,7 @@ export function ProjectShell({ projectId, children }: ProjectShellProps): React.
         >
           <Menu className="size-5" aria-hidden />
         </Button>
-        <nav aria-label="Breadcrumb" className="text-body-sm flex min-w-0 items-center gap-2">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-small">
           <Link href="/dashboard" className="text-muted-foreground hover:text-foreground">
             Dashboard
           </Link>
@@ -100,52 +106,36 @@ export function ProjectShell({ projectId, children }: ProjectShellProps): React.
           {loadState === 'loading' ? (
             <Skeleton className="h-4 w-32" />
           ) : (
-            <span className="truncate font-medium">{project?.title}</span>
+            <span className="truncate font-emphasis">{project?.title}</span>
           )}
         </nav>
       </div>
 
       <div className="flex flex-1">
         {/* Desktop sidebar */}
-        <aside className="hidden w-64 shrink-0 border-r lg:block">
+        <aside className="hidden w-64 shrink-0 border-r-divider border-foreground lg:block">
           <SideNav projectId={projectId} />
         </aside>
 
-        {/* Mobile drawer */}
-        {drawerOpen && (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <button
-              type="button"
-              aria-label="Close navigation"
-              className="absolute inset-0 bg-background/80 backdrop-blur-sm"
-              onClick={() => setDrawerOpen(false)}
-            />
-            <div
-              className={cn(
-                'absolute left-0 top-0 flex h-full w-64 flex-col border-r bg-card shadow-lg',
-                'duration-200 animate-in slide-in-from-left',
-              )}
-            >
-              <div className="flex items-center justify-between border-b px-2 py-1.5">
-                <span className="text-caption pl-1 uppercase tracking-widest text-muted-foreground">
-                  Workspace
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Close navigation"
-                  onClick={() => setDrawerOpen(false)}
-                >
+        {/* Mobile drawer: a Radix dialog, so it traps focus, closes on Escape and locks scroll. */}
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetContent side="left" className="lg:hidden">
+            <div className="flex items-center justify-between border-b-divider border-foreground px-3 py-2">
+              <SheetTitle className="text-label font-emphasis uppercase tracking-widest text-muted-foreground">
+                Workspace
+              </SheetTitle>
+              <SheetClose asChild>
+                <Button type="button" variant="ghost" size="sm" aria-label="Close navigation">
                   <X className="size-4" aria-hidden />
                 </Button>
-              </div>
-              <SideNav projectId={projectId} onNavigate={() => setDrawerOpen(false)} />
+              </SheetClose>
             </div>
-          </div>
-        )}
-
-        <main className="min-w-0 flex-1">{children}</main>
+            <SheetDescription className="sr-only">Navigate this project</SheetDescription>
+            <SideNav projectId={projectId} onNavigate={() => setDrawerOpen(false)} />
+          </SheetContent>
+        </Sheet>
+        {/* The page-level <main> lives in the workspace layout; this is only a region. */}
+        <div className="min-w-0 flex-1">{children}</div>
       </div>
     </div>
   );

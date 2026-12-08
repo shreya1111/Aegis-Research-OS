@@ -5,17 +5,34 @@ from __future__ import annotations
 from typing import Protocol
 from uuid import UUID
 
+from app.core.errors import ValidationError
+from app.core.llm.provider import LLMProvider, Message
+from app.db.models.document import DocumentStatus
 from app.db.models.report import Report, ReportStatus, ReportType
+from app.db.repositories.document_repository import DocumentRepository
 from app.db.repositories.report_repository import ReportRepository
 from app.services.agent_service import AgentRunResult
+
+#: Shown on a report when the pipeline had to drop a citation it could not verify.
+_UNVERIFIED_NOTE = (
+    "> **Note:** some citations in the first draft pointed at sources that were not "
+    "retrieved and were removed. Check the claims they supported."
+)
+
+_SUMMARY_PROMPT = (
+    "You write executive summaries. Summarise the report you are given in about 300 to "
+    "500 words of clear, professional prose: the main research question, three to five key "
+    "findings, the most important conclusions, and any critical limitations or gaps. Use "
+    "only what the report says. Keep any citation markers such as [Doc 1, p.2] exactly as "
+    "they appear in the report."
+)
 
 
 class ResearchAgent(Protocol):
     """The slice of the agent pipeline this service depends on.
 
-    Declared as a protocol so the deterministic mock used by the background
-    runner is accepted without importing it, and so a call site cannot reach
-    past the one method reports actually use.
+    Declared as a protocol so a test double is accepted without importing the real
+    pipeline, and so a call site cannot reach past the one method reports use.
     """
 
     async def run(
@@ -24,20 +41,54 @@ class ResearchAgent(Protocol):
         project_id: UUID,
         request: str,
         conversation_id: UUID | None = None,
+        persist: bool = True,
     ) -> AgentRunResult: ...
 
 
+def format_references(citations: list[dict[str, object]]) -> str:
+    """A "References" section for the sources an answer actually cited.
+
+    The agent answer carries inline markers such as ``[Doc 1, p.2]``; without a list that
+    says what ``Doc 1`` is, they are unusable in an exported document.
+    """
+    seen: dict[str, str] = {}
+    for citation in citations:
+        marker = str(citation.get("marker", "")).strip()
+        if not marker or marker in seen:
+            continue
+        external = citation.get("external_source")
+        if isinstance(external, dict):
+            label = str(external.get("title") or "External source")
+            url = external.get("url")
+            seen[marker] = f"{label} ({url})" if url else label
+        else:
+            seen[marker] = str(citation.get("document_filename") or "Project document")
+    if not seen:
+        return ""
+    lines = [f"- **[{marker}]** {label}" for marker, label in seen.items()]
+    return "\n\n## References\n\n" + "\n".join(lines)
+
+
 class ReportService:
-    """Orchestrates report generation using the agent pipeline."""
+    """Orchestrates report generation using the agent pipeline.
+
+    ``agent_service``, ``llm_provider`` and ``document_repository`` are optional because
+    most operations (create, list, get, delete) need none of them; the operations that
+    do raise a clear error if they were not supplied.
+    """
 
     def __init__(
         self,
         *,
         report_repository: ReportRepository,
-        agent_service: ResearchAgent,
+        agent_service: ResearchAgent | None = None,
+        llm_provider: LLMProvider | None = None,
+        document_repository: DocumentRepository | None = None,
     ) -> None:
         self._reports = report_repository
         self._agent_service = agent_service
+        self._llm = llm_provider
+        self._documents = document_repository
 
     async def create_report(
         self,
@@ -54,26 +105,44 @@ class ReportService:
         )
 
     async def generate_report(self, report: Report) -> None:
-        """Generate content for a report using the agent pipeline."""
+        """Generate a report from the project's own documents, or record why it cannot.
+
+        A report is only worth having if it is grounded, so the run is refused when the
+        project has nothing processed to ground it in, and a run that degrades is marked
+        failed rather than saved as if it were finished.
+        """
+        if self._agent_service is None or self._documents is None:
+            raise RuntimeError("ReportService needs an agent service and a document repository.")
         try:
             await self._reports.update_status(report, ReportStatus.GENERATING)
 
-            # Create appropriate research request based on report type
-            request = self._build_research_request(report.type, report.title)
+            documents = await self._documents.list_for_project(project_id=report.project_id)
+            if not any(document.status == DocumentStatus.READY for document in documents):
+                raise ValidationError(
+                    "This project has no processed documents to base the report on. "
+                    "Upload documents and wait until they are ready."
+                )
 
-            # Run the agent pipeline to generate the content
             result = await self._agent_service.run(
                 project_id=report.project_id,
-                request=request,
+                request=self._build_research_request(report.type, report.title),
+                # A report is not a chat turn: keep it out of the user's conversation.
+                persist=False,
             )
+            if result.degraded:
+                raise RuntimeError(
+                    f"The research pipeline could not finish: {result.degraded_reason or 'unknown'}"
+                )
 
-            # Update the report with the generated content
-            await self._reports.update_content(report, result.answer)
-
+            content = result.answer.strip()
+            if result.citation_warning:
+                content = f"{_UNVERIFIED_NOTE}\n\n{content}"
+            content += format_references(result.citations)
+            await self._reports.update_content(report, content)
         except Exception as e:
-            # Mark the report as failed
-            error_message = f"Report generation failed: {e!s}"
-            await self._reports.update_error(report, error_message)
+            # Mark the report as failed, with a message the user can act on.
+            message = e.message if isinstance(e, ValidationError) else f"{e!s}"
+            await self._reports.update_error(report, f"Report generation failed: {message}")
             raise
 
     def _build_research_request(self, report_type: ReportType, title: str) -> str:
@@ -138,29 +207,26 @@ class ReportService:
         await self._reports.delete(report)
 
     async def generate_executive_summary(self, report: Report) -> str:
-        """Generate a 1-page executive summary of a report using LLM."""
+        """A one-page summary of a finished report, written directly by the model.
+
+        The report text is the input: running the research pipeline on it would treat the
+        whole report as a search query and summarise whatever that happened to retrieve.
+        """
+        if self._llm is None:
+            raise RuntimeError("ReportService needs an LLM provider to write a summary.")
         if not report.content_markdown:
             raise ValueError("Report has no content to summarize")
 
-        # Use the agent service's LLM to generate summary
-        summary_request = (
-            f"Generate a concise 1-page executive summary of the following research report. "
-            f"The summary should:\n"
-            f"1. Capture the main research question and objectives\n"
-            f"2. Highlight 3-5 key findings or insights\n"
-            f"3. Identify the most important conclusions\n"
-            f"4. Mention any critical limitations or gaps\n"
-            f"5. Be written in clear, professional language\n"
-            f"6. Be approximately 300-500 words\n\n"
-            f"Report Title: {report.title}\n\n"
-            # Truncated to keep the prompt inside the model's context window.
-            f"Full Report Content:\n{report.content_markdown[:10000]}"
+        response = await self._llm.complete(
+            [
+                Message(role="system", content=_SUMMARY_PROMPT),
+                Message(
+                    role="user",
+                    # Truncated to keep the prompt inside the model's context window.
+                    content=f"Report title: {report.title}\n\n{report.content_markdown[:10000]}",
+                ),
+            ],
+            "fast",
+            900,
         )
-
-        # Generate summary using agent service (which has LLM access)
-        result = await self._agent_service.run(
-            project_id=report.project_id,
-            request=summary_request,
-        )
-
-        return str(result.answer)
+        return response.text.strip()

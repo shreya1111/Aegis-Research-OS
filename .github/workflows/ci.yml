@@ -43,7 +43,7 @@ jobs:
         run: ruff format --check .
 
       - name: Type check (mypy)
-        run: mypy app tests
+        run: mypy app tests evaluation
 
       - name: Unit tests
         run: pytest -m unit -q

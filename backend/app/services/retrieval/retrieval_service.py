@@ -60,6 +60,7 @@ class RetrievalService:
             document_ids=filters.document_ids,
             uploaded_after=filters.uploaded_after,
             uploaded_before=filters.uploaded_before,
+            section_contains=filters.section_contains,
         )
         keyword_results = await self._chunks.keyword_search(
             project_id=project_id,
@@ -68,6 +69,7 @@ class RetrievalService:
             document_ids=filters.document_ids,
             uploaded_after=filters.uploaded_after,
             uploaded_before=filters.uploaded_before,
+            section_contains=filters.section_contains,
         )
 
         effective_top_n = top_n or self._top_n

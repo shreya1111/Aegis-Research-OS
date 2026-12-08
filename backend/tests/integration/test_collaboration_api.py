@@ -8,10 +8,19 @@ boundary lives (design §2.2).
 
 from __future__ import annotations
 
+import fitz
 import pytest
 from httpx import AsyncClient, Response
 
 PASSWORD = "correct-horse-battery"
+
+
+def _pdf_bytes(text: str) -> bytes:
+    document = fitz.open()
+    document.new_page().insert_text((72, 72), text, fontsize=12)
+    data = bytes(document.tobytes())
+    document.close()
+    return data
 
 
 async def _register_and_login(client: AsyncClient, *, email: str, name: str = "Test User") -> str:
@@ -85,7 +94,7 @@ async def test_viewer_can_read_but_not_write(client: AsyncClient) -> None:
     roster = await client.get(f"/api/v1/projects/{project_id}/members", headers=_auth(viewer))
     upload = await client.post(
         f"/api/v1/projects/{project_id}/documents",
-        files={"file": ("notes.pdf", b"hello", "application/pdf")},
+        files={"file": ("notes.pdf", _pdf_bytes("hello"), "application/pdf")},
         headers=_auth(viewer),
     )
     report = await client.post(
@@ -110,7 +119,7 @@ async def test_editor_can_upload_but_not_manage_members_or_delete(client: AsyncC
 
     upload = await client.post(
         f"/api/v1/projects/{project_id}/documents",
-        files={"file": ("notes.pdf", b"hello world", "application/pdf")},
+        files={"file": ("notes.pdf", _pdf_bytes("hello world"), "application/pdf")},
         headers=_auth(editor),
     )
     invite = await _invite(client, editor, project_id, "someone@example.com", "viewer")
@@ -136,7 +145,7 @@ async def test_role_change_and_removal_take_effect_immediately(client: AsyncClie
     )
     upload_after_promotion = await client.post(
         f"/api/v1/projects/{project_id}/documents",
-        files={"file": ("notes.pdf", b"hello", "application/pdf")},
+        files={"file": ("notes.pdf", _pdf_bytes("hello"), "application/pdf")},
         headers=_auth(member),
     )
 
@@ -205,7 +214,7 @@ async def test_upload_and_query_actions_reach_the_audit_log(client: AsyncClient)
 
     await client.post(
         f"/api/v1/projects/{project_id}/documents",
-        files={"file": ("paper.pdf", b"the quick brown fox", "application/pdf")},
+        files={"file": ("paper.pdf", _pdf_bytes("the quick brown fox"), "application/pdf")},
         headers=_auth(owner),
     )
 

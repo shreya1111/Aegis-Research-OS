@@ -39,8 +39,15 @@ def build_citation_map(
         page_start = chunk.source_ref.get("page_start")
         page_end = chunk.source_ref.get("page_end")
         if page_start is not None:
+            # A DOCX has no pages, only heading sections: label them as such so a
+            # citation never claims a page number that does not exist.
+            unit_short, unit_range = (
+                ("sec.", "secs.") if chunk.source_ref.get("unit") == "section" else ("p.", "pp.")
+            )
             page_label = (
-                f"p.{page_start}" if page_start == page_end else f"pp.{page_start}-{page_end}"
+                f"{unit_short}{page_start}"
+                if page_start == page_end
+                else f"{unit_range}{page_start}-{page_end}"
             )
             marker = f"Doc {index}, {page_label}"
         else:
@@ -59,16 +66,59 @@ def extract_markers(text: str) -> list[str]:
     return _MARKER_PATTERN.findall(text)
 
 
+def _citation_prefixes(citation_map: CitationMap) -> list[str]:
+    """Label prefixes that mark a bracket as *meant* as a citation: ``Doc`` for
+    the user's documents, plus each external provider name in the map."""
+    prefixes = {"Doc"}
+    for marker in citation_map.entries:
+        match = re.match(r"^(.*?)\s*\d", marker)
+        if match and match.group(1).strip():
+            prefixes.add(match.group(1).strip())
+    return sorted(prefixes, key=len, reverse=True)
+
+
+def _looks_like_citation(marker: str, prefixes: list[str]) -> bool:
+    return any(re.match(re.escape(prefix) + r"\s*\d", marker) for prefix in prefixes)
+
+
+def citation_markers(text: str, citation_map: CitationMap) -> list[str]:
+    """Bracketed spans in ``text`` that are meant as citations.
+
+    Not every ``[...]`` is a citation: ``[1]``, ``[sic]`` or ``[see Figure 3]``
+    are ordinary prose. Counting them as unresolved citations would reject good
+    answers and, with the retry loop, waste LLM calls on them.
+    """
+    prefixes = _citation_prefixes(citation_map)
+    return [m for m in extract_markers(text) if _looks_like_citation(m, prefixes)]
+
+
 def validate_citations(text: str, citation_map: CitationMap) -> tuple[bool, list[str]]:
-    """Check every emitted marker resolves within the map (design §8.8 step 4,
+    """Check every emitted citation resolves within the map (design 8.8 step 4,
     the "100%-citation-validity" enforcement point).
 
     Returns ``(all_valid, unresolved_markers)``.
     """
     unresolved = [
-        marker for marker in extract_markers(text) if citation_map.resolve(marker) is None
+        marker
+        for marker in citation_markers(text, citation_map)
+        if citation_map.resolve(marker) is None
     ]
     return (len(unresolved) == 0, unresolved)
+
+
+def strip_unresolved_markers(text: str, citation_map: CitationMap) -> str:
+    """Remove citation markers that point at nothing the system retrieved.
+
+    Used when regeneration could not fix an answer: it is better to return the
+    text with the invented citations removed (and flagged) than to present a
+    reference to a source that does not exist.
+    """
+    unresolved = {
+        m for m in citation_markers(text, citation_map) if citation_map.resolve(m) is None
+    }
+    for marker in unresolved:
+        text = text.replace(f"[{marker}]", "")
+    return re.sub(r"[ \t]{2,}", " ", text).replace(" .", ".").replace(" ,", ",")
 
 
 def to_message_citations(text: str, citation_map: CitationMap) -> list[dict[str, object]]:
@@ -84,6 +134,8 @@ def to_message_citations(text: str, citation_map: CitationMap) -> list[dict[str,
             record["chunk_id"] = str(entry.chunk.chunk_id)
             record["document_id"] = str(entry.chunk.document_id)
             record["page"] = entry.chunk.source_ref.get("page_start")
+            record["unit"] = entry.chunk.source_ref.get("unit", "page")
+            record["document_filename"] = entry.chunk.document_filename
         elif entry.external_source is not None:
             record["external_source"] = {
                 "title": entry.external_source.title,

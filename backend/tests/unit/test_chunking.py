@@ -104,3 +104,29 @@ class TestChunkDocument:
         # Every non-final chunk should be close to the token budget, not
         # trivially small (sanity check on the packing loop).
         assert all(len(chunk.content.split()) >= 50 for chunk in chunks[:-1])
+
+
+@pytest.mark.unit
+class TestChunkSections:
+    def test_a_chunk_spanning_headings_lists_every_section(self) -> None:
+        document = ExtractedDocument(
+            pages=[
+                ExtractedPage(page_number=1, text="alpha beta gamma", section="Introduction"),
+                ExtractedPage(page_number=2, text="delta epsilon zeta", section="Methods"),
+            ]
+        )
+
+        chunks = chunk_document(document, chunk_tokens=100, chunk_overlap_tokens=10)
+
+        assert len(chunks) == 1
+        assert chunks[0].source_ref["section"] == "Introduction"
+        assert chunks[0].source_ref["sections"] == ["Introduction", "Methods"]
+
+    def test_a_single_section_chunk_has_no_sections_list(self) -> None:
+        document = ExtractedDocument(
+            pages=[ExtractedPage(page_number=1, text="alpha beta", section="Introduction")]
+        )
+
+        chunks = chunk_document(document, chunk_tokens=100, chunk_overlap_tokens=10)
+
+        assert "sections" not in chunks[0].source_ref

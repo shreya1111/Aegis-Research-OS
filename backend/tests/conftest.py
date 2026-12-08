@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
@@ -30,7 +31,12 @@ def settings(tmp_path: Path) -> Settings:
         environment="development",
         log_level="WARNING",
         cors_origins=["http://localhost:3000"],
-        postgres_url="postgresql+asyncpg://aegis:local-dev-only-password@localhost:15432/aegis_test",
+        # Overridable so the suite can run inside the Compose network, where
+        # Postgres is `postgres:5432` rather than `localhost:15432`.
+        postgres_url=os.environ.get(
+            "TEST_POSTGRES_URL",
+            "postgresql+asyncpg://aegis:local-dev-only-password@localhost:15432/aegis_test",
+        ),
         jwt_secret="integration-test-secret-of-sufficient-length-32b",
         rate_limit_login_per_minute=1000,
         rate_limit_register_per_minute=1000,

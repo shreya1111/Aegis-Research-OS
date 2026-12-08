@@ -28,7 +28,7 @@ from app.db.repositories.agent_trace_repository import AgentTraceRepository
 from app.db.repositories.conversation_repository import ConversationRepository
 from app.db.repositories.message_repository import MessageRepository
 from app.services.agent_run_status import AgentRunStatusCache
-from app.services.retrieval.types import RetrievedChunk
+from app.services.retrieval.types import RetrievalFilters, RetrievedChunk
 
 logger = get_logger(__name__)
 
@@ -89,12 +89,23 @@ class AgentService:
         project_id: UUID,
         request: str,
         conversation_id: UUID | None = None,
+        filters: RetrievalFilters | None = None,
+        persist: bool = True,
     ) -> AgentRunResult:
         """Drive the full multi-agent pipeline for one research request and
-        persist its outcome (design §3.5 end-to-end flow)."""
+        persist its outcome (design §3.5 end-to-end flow).
+
+        `persist=False` is for work done on the user's behalf that is not a chat turn,
+        such as generating a report: the request and answer are then not written to
+        the project's conversation (they would show up in the user's chat history, and
+        the report's own prompt would become the conversation's title). The run's
+        traces are still recorded, so cost and usage stay visible.
+        """
         run_id = uuid4()
-        conversation = await self._resolve_conversation(
-            project_id=project_id, conversation_id=conversation_id
+        conversation = (
+            await self._resolve_conversation(project_id=project_id, conversation_id=conversation_id)
+            if persist
+            else None
         )
 
         await self._run_status.set_status(run_id, "running")
@@ -103,6 +114,7 @@ class AgentService:
             "run_id": run_id,
             "project_id": project_id,
             "request": request,
+            "filters": filters,
             "max_retries": self._deps.max_retries,
             "synthesis_retry_count": 0,
             "retrieval_retry_count": 0,
@@ -143,17 +155,20 @@ class AgentService:
             chunk for task in final_state.get("subtasks", []) for chunk in task.retrieved_chunks
         ]
 
-        await self._messages.create(
-            conversation_id=conversation.id, role=MessageRole.USER, content=request
-        )
-        assistant_message = await self._messages.create(
-            conversation_id=conversation.id,
-            role=MessageRole.ASSISTANT,
-            content=answer,
-            citations=citations,
-        )
-        await self._conversations.set_title_if_unset(conversation, request)
-        await self._traces.attach_message(run_id, assistant_message.id, project_id=project_id)
+        message_id = uuid4()
+        if conversation is not None:
+            await self._messages.create(
+                conversation_id=conversation.id, role=MessageRole.USER, content=request
+            )
+            assistant_message = await self._messages.create(
+                conversation_id=conversation.id,
+                role=MessageRole.ASSISTANT,
+                content=answer,
+                citations=citations,
+            )
+            await self._conversations.set_title_if_unset(conversation, request)
+            await self._traces.attach_message(run_id, assistant_message.id, project_id=project_id)
+            message_id = assistant_message.id
 
         await self._run_status.set_status(
             run_id, "failed" if degraded else "completed", detail=degraded_reason or ""
@@ -161,7 +176,7 @@ class AgentService:
 
         return AgentRunResult(
             run_id=run_id,
-            message_id=assistant_message.id,
+            message_id=message_id,
             answer=answer,
             citations=citations,
             sources=sources,

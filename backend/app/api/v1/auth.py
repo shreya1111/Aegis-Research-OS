@@ -14,8 +14,8 @@ from app.api.deps import (
 from app.core.envelope import ok
 from app.core.errors import RateLimitError
 from app.schemas.auth import (
-    AccessToken,
     LoginRequest,
+    LogoutRequest,
     RefreshRequest,
     RegisterRequest,
     TokenPair,
@@ -106,15 +106,17 @@ async def login(
 
 @router.post(
     "/refresh",
-    response_model=ApiResponse[AccessToken],
-    summary="Exchange a refresh token for a new access token",
+    response_model=ApiResponse[TokenPair],
+    summary="Exchange a refresh token for a new access/refresh token pair",
 )
 async def refresh(
     payload: RefreshRequest,
     auth_service: AuthServiceDep,
-) -> ApiResponse[AccessToken]:
-    token = await auth_service.refresh_access_token(payload.refresh_token)
-    return ok(token)
+) -> ApiResponse[TokenPair]:
+    """Refresh tokens are single-use: the response carries a new one, and the
+    one presented is revoked."""
+    pair = await auth_service.refresh_access_token(payload.refresh_token)
+    return ok(pair)
 
 
 @router.get(
@@ -129,11 +131,12 @@ async def me(current_user: CurrentUserDep) -> ApiResponse[UserProfile]:
 @router.post(
     "/logout",
     response_model=ApiResponse[None],
-    summary="Revoke the presented access token",
+    summary="Revoke the presented access token (and the refresh token, if sent)",
 )
 async def logout(
     token: BearerTokenRequiredDep,
     auth_service: AuthServiceDep,
+    payload: LogoutRequest | None = None,
 ) -> ApiResponse[None]:
-    await auth_service.logout(token)
+    await auth_service.logout(token, payload.refresh_token if payload else None)
     return ok(None)

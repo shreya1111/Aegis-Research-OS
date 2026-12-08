@@ -170,18 +170,73 @@ async def test_issue_token_pair_produces_a_valid_access_and_refresh_token(
 
 
 @pytest.mark.unit
-async def test_refresh_access_token_issues_a_new_access_token(
-    service: AuthService, settings: Settings
+async def test_refresh_issues_a_new_access_and_refresh_token(
+    service: AuthService, settings: Settings, repository: FakeUserRepository
 ) -> None:
-    user_id = uuid.uuid4()
-    pair = service.issue_token_pair(user_id)
+    user = repository.seed(email="alice@example.com", password="correct-horse")
+    pair = service.issue_token_pair(user.id)
 
-    new_access = await service.refresh_access_token(pair.refresh_token)
+    renewed = await service.refresh_access_token(pair.refresh_token)
 
-    payload = decode_token(
-        new_access.access_token, secret=settings.jwt_secret, expected_type=TokenType.ACCESS
+    access = decode_token(
+        renewed.access_token, secret=settings.jwt_secret, expected_type=TokenType.ACCESS
     )
-    assert payload.sub == user_id
+    refresh = decode_token(
+        renewed.refresh_token, secret=settings.jwt_secret, expected_type=TokenType.REFRESH
+    )
+    assert access.sub == user.id
+    assert refresh.sub == user.id
+    assert renewed.refresh_token != pair.refresh_token
+
+
+@pytest.mark.unit
+async def test_a_refresh_token_can_only_be_used_once(
+    service: AuthService, repository: FakeUserRepository
+) -> None:
+    user = repository.seed(email="alice@example.com", password="correct-horse")
+    pair = service.issue_token_pair(user.id)
+    renewed = await service.refresh_access_token(pair.refresh_token)
+
+    with pytest.raises(AuthenticationError):
+        await service.refresh_access_token(pair.refresh_token)
+
+    # The replacement keeps working.
+    await service.refresh_access_token(renewed.refresh_token)
+
+
+@pytest.mark.unit
+async def test_refresh_is_refused_for_a_user_that_no_longer_exists(service: AuthService) -> None:
+    pair = service.issue_token_pair(uuid.uuid4())
+
+    with pytest.raises(AuthenticationError):
+        await service.refresh_access_token(pair.refresh_token)
+
+
+@pytest.mark.unit
+async def test_logout_with_the_refresh_token_revokes_it(
+    service: AuthService, repository: FakeUserRepository
+) -> None:
+    user = repository.seed(email="alice@example.com", password="correct-horse")
+    pair = service.issue_token_pair(user.id)
+
+    await service.logout(pair.access_token, pair.refresh_token)
+
+    with pytest.raises(AuthenticationError):
+        await service.refresh_access_token(pair.refresh_token)
+
+
+@pytest.mark.unit
+async def test_logout_does_not_revoke_another_users_refresh_token(
+    service: AuthService, repository: FakeUserRepository
+) -> None:
+    alice = repository.seed(email="alice@example.com", password="correct-horse")
+    bob = repository.seed(email="bob@example.com", password="correct-horse")
+    alice_pair = service.issue_token_pair(alice.id)
+    bob_pair = service.issue_token_pair(bob.id)
+
+    await service.logout(alice_pair.access_token, bob_pair.refresh_token)
+
+    await service.refresh_access_token(bob_pair.refresh_token)  # still valid
 
 
 @pytest.mark.unit

@@ -28,6 +28,8 @@ class HybridSearchInput(BaseModel):
     project_id: UUID
     top_n: int = Field(default=8, gt=0)
     document_ids: list[UUID] | None = None
+    #: Full filter set; takes precedence over ``document_ids`` when given.
+    filters: RetrievalFilters | None = None
 
 
 async def hybrid_search(
@@ -35,7 +37,7 @@ async def hybrid_search(
 ) -> list[RetrievedChunk]:
     """Ranked chunks with ``source_ref`` (design §4.7). Not cached — cheap and
     local (design §4.7 table)."""
-    filters = RetrievalFilters(document_ids=input_data.document_ids)
+    filters = input_data.filters or RetrievalFilters(document_ids=input_data.document_ids)
     return await retrieval_service.hybrid_search(
         project_id=input_data.project_id,
         query=input_data.query,

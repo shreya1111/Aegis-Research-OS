@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.services.agent_service import AgentRunResult
 from app.services.rag_service import RagAnswer
+from app.services.retrieval.types import RetrievalFilters
 
 
 class QueryFilters(BaseModel):
@@ -17,9 +18,28 @@ class QueryFilters(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    document_ids: list[UUID] | None = None
+    document_ids: list[UUID] | None = Field(default=None, max_length=50)
     uploaded_after: datetime | None = None
     uploaded_before: datetime | None = None
+    section_contains: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _date_range_is_ordered(self) -> QueryFilters:
+        if (
+            self.uploaded_after is not None
+            and self.uploaded_before is not None
+            and self.uploaded_after > self.uploaded_before
+        ):
+            raise ValueError("uploaded_after must not be later than uploaded_before.")
+        return self
+
+    def to_retrieval_filters(self) -> RetrievalFilters:
+        return RetrievalFilters(
+            document_ids=self.document_ids,
+            uploaded_after=self.uploaded_after,
+            uploaded_before=self.uploaded_before,
+            section_contains=self.section_contains or None,
+        )
 
 
 class QueryRequest(BaseModel):

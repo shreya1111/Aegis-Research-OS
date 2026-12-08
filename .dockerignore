@@ -1,0 +1,30 @@
+# Build context is the repository root (deployment/docker-compose.yml: context: ..),
+# so everything not listed here is sent to the Docker daemon on every build.
+
+# Version control and CI
+.git
+.github
+
+# Secrets and local configuration: never baked into an image
+.env
+.env.*
+!.env.example
+
+# Host-built dependencies and caches. The images install their own; copying the
+# host's (Windows) node_modules over the container's (Linux) ones breaks native
+# modules such as the Next.js compiler.
+**/node_modules
+**/.next
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.tsbuildinfo
+**/coverage
+
+# Local data and tooling output
+data
+backend/evaluation/results
+.venv
+**/.venv

@@ -67,9 +67,14 @@ class GeminiProvider:
         max_tokens: int,
         tools: list[dict[str, object]] | None = None,
     ) -> LLMResponse:
+        if not self._api_key:
+            logger.error(
+                "llm.provider.not_configured",
+                extra={"event": "llm.provider.not_configured", "provider": "gemini"},
+            )
+            raise LLMProviderError("The language model is not configured on this server.")
         self._circuit_breaker.before_call()
         model = self._model_by_tier[model_tier]
-
         system_parts = [m.content for m in messages if m.role == "system"]
         contents = [
             {"role": _ROLE_MAP[m.role], "parts": [{"text": m.content}]}

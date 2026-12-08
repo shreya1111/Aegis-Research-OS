@@ -19,6 +19,9 @@ class RetrievalFilters:
     document_ids: list[UUID] | None = None
     uploaded_after: datetime | None = None
     uploaded_before: datetime | None = None
+    #: Case-insensitive substring of the section/heading a chunk came from
+    #: (DOCX headings today). Matched literally, not as a pattern.
+    section_contains: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +81,29 @@ class CitationMap:
     entries: dict[str, CitationMapEntry] = field(default_factory=dict)
 
     def resolve(self, marker: str) -> CitationMapEntry | None:
-        return self.entries.get(marker)
+        """Find the entry a marker refers to, or ``None`` if it was invented.
+
+        An exact match always wins. Beyond that only two harmless variations are
+        accepted: different spacing, and a bare ``[Doc 2]`` for a source whose
+        marker is ``Doc 2, p.4`` (when exactly one source has that prefix). A
+        marker that names a *different* page is still unresolved, because a wrong
+        page is a wrong citation.
+        """
+        entry = self.entries.get(marker)
+        if entry is not None:
+            return entry
+        normalised = " ".join(marker.split())
+        entry = self.entries.get(normalised)
+        if entry is not None:
+            return entry
+        if "," in normalised:
+            return None
+        prefixed = [
+            candidate
+            for key, candidate in self.entries.items()
+            if key == normalised or key.startswith(f"{normalised},")
+        ]
+        return prefixed[0] if len(prefixed) == 1 else None
 
     def as_context_blocks(self) -> list[str]:
         """Render each source as a labelled block for the prompt."""

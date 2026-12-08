@@ -273,3 +273,144 @@ class TestIngestionPipeline:
         await pipeline.run(document.id, project_id=document.project_id, content=buffer.getvalue())
 
         assert documents.status_history[-1] == DocumentStatus.READY
+
+
+@pytest.mark.unit
+class TestPipelineHardening:
+    """Regressions from the Phase 3 audit."""
+
+    def _pipeline(
+        self,
+        document: Document,
+        settings: Settings,
+        *,
+        checkpoint: Any = None,
+    ) -> tuple[IngestionPipeline, FakeDocumentRepository, FakeChunkRepository]:
+        documents = FakeDocumentRepository(document)
+        chunks_repo = FakeChunkRepository()
+        pipeline = IngestionPipeline(
+            document_repository=documents,  # type: ignore[arg-type]
+            chunk_repository=chunks_repo,  # type: ignore[arg-type]
+            embedding_service=FakeEmbeddingService(),  # type: ignore[arg-type]
+            settings=settings,
+            checkpoint=checkpoint,
+        )
+        return pipeline, documents, chunks_repo
+
+    async def test_a_document_with_no_extractable_text_fails_instead_of_being_ready(
+        self, settings: Settings
+    ) -> None:
+        """It used to be stored as ``ready`` with zero chunks: it looked processed
+        and could never be searched."""
+        import fitz
+
+        blank = fitz.open()
+        blank.new_page()
+        content = bytes(blank.tobytes())
+        blank.close()
+        document = _make_document()
+        no_ocr = Settings(chunk_tokens=50, chunk_overlap_tokens=5, ocr_enabled=False)
+        pipeline, documents, chunks_repo = self._pipeline(document, no_ocr)
+
+        await pipeline.run(document.id, project_id=document.project_id, content=content)
+
+        assert documents.status_history[-1] == DocumentStatus.FAILED
+        assert "OCR is disabled" in document.metadata_["failure_reason"]
+        assert chunks_repo.created == []
+
+    async def test_ocr_that_failed_names_the_engine_in_the_reason(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import fitz
+
+        from app.services.ingestion.parsers import pdf as pdf_parser
+
+        def broken(*_args: object, **_kwargs: object) -> tuple[str, float]:
+            raise RuntimeError("no tesseract")
+
+        monkeypatch.setattr(pdf_parser, "_ocr_page", broken)
+        blank = fitz.open()
+        blank.new_page()
+        content = bytes(blank.tobytes())
+        blank.close()
+        document = _make_document()
+        pipeline, documents, _ = self._pipeline(document, settings)
+
+        await pipeline.run(document.id, project_id=document.project_id, content=content)
+
+        assert documents.status_history[-1] == DocumentStatus.FAILED
+        assert "Tesseract" in document.metadata_["failure_reason"]
+
+    async def test_processing_is_committed_so_other_sessions_can_see_it(
+        self, settings: Settings
+    ) -> None:
+        document = _make_document()
+        commits: list[list[DocumentStatus]] = []
+        pipeline, documents, _ = self._pipeline(document, settings)
+
+        async def checkpoint() -> None:
+            commits.append(list(documents.status_history))
+
+        pipeline._checkpoint = checkpoint
+        content = _digital_pdf_bytes("A real extractable PDF document for the pipeline.")
+
+        await pipeline.run(document.id, project_id=document.project_id, content=content)
+
+        # Exactly one commit, taken while the status was "processing" and before
+        # the document reached "ready".
+        assert commits == [[DocumentStatus.PROCESSING]]
+
+    async def test_the_content_hash_survives_a_successful_run(self, settings: Settings) -> None:
+        document = _make_document()
+        document.metadata_["content_sha256"] = "deadbeef"
+        pipeline, _, _ = self._pipeline(document, settings)
+        content = _digital_pdf_bytes("A real extractable PDF document for the pipeline.")
+
+        await pipeline.run(document.id, project_id=document.project_id, content=content)
+
+        assert document.metadata_["content_sha256"] == "deadbeef"
+
+    async def test_the_content_hash_survives_a_failed_run(self, settings: Settings) -> None:
+        document = _make_document()
+        document.metadata_["content_sha256"] = "deadbeef"
+        pipeline, _, _ = self._pipeline(document, settings)
+
+        await pipeline.run(document.id, project_id=document.project_id, content=b"not a pdf")
+
+        assert document.status == DocumentStatus.FAILED
+        assert document.metadata_["content_sha256"] == "deadbeef"
+
+    async def test_cpu_bound_work_does_not_block_the_event_loop(self, settings: Settings) -> None:
+        """A heartbeat coroutine must keep ticking while embedding runs."""
+        import asyncio
+        import time
+
+        document = _make_document()
+
+        class SlowEmbeddings(FakeEmbeddingService):
+            def embed_texts(self, texts: list[str]) -> list[list[float]]:
+                time.sleep(0.3)  # blocking, like a real model
+                return super().embed_texts(texts)
+
+        documents = FakeDocumentRepository(document)
+        pipeline = IngestionPipeline(
+            document_repository=documents,  # type: ignore[arg-type]
+            chunk_repository=FakeChunkRepository(),  # type: ignore[arg-type]
+            embedding_service=SlowEmbeddings(),  # type: ignore[arg-type]
+            settings=settings,
+        )
+        ticks = 0
+
+        async def heartbeat() -> None:
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.02)
+                ticks += 1
+
+        beat = asyncio.create_task(heartbeat())
+        content = _digital_pdf_bytes("A real extractable PDF document for the pipeline.")
+        await pipeline.run(document.id, project_id=document.project_id, content=content)
+        beat.cancel()
+
+        assert documents.status_history[-1] == DocumentStatus.READY
+        assert ticks >= 5  # would be ~0 if embedding ran on the loop itself

@@ -1,0 +1,203 @@
+{
+  "description": "Gold-standard retrieval and answer set for Phase 4. Three small documents on invented studies, so a model cannot answer from prior knowledge: a correct answer has to come from retrieval. Each question names the document and an exact evidence phrase that must appear in a retrieved passage for it to count as relevant.",
+  "documents": [
+    {
+      "id": "tandem",
+      "filename": "perovskite_tandem_cells.pdf",
+      "format": "pdf",
+      "sections": [
+        {
+          "heading": "Abstract",
+          "paragraphs": [
+            "Monolithic perovskite-silicon tandem solar cells promise to surpass the efficiency limit of single-junction silicon devices. In this work we report a two-terminal tandem architecture that pairs a wide-bandgap perovskite top cell with a textured silicon heterojunction bottom cell. The device reached a certified power conversion efficiency of 31.4% on an active area of 1.02 square centimetres, measured by an independent accredited laboratory.",
+            "We also describe a passivation scheme that lowers non-radiative recombination at the perovskite interface, and we report the stability of unencapsulated and encapsulated devices under continuous illumination."
+          ]
+        },
+        {
+          "heading": "1 Introduction",
+          "paragraphs": [
+            "Silicon photovoltaics dominate the global market, but the best commercial cells approach a practical ceiling near 27% efficiency. Stacking a second absorber on top of silicon lets the pair capture more of the solar spectrum, because the top cell converts high-energy photons that silicon wastes as heat.",
+            "Halide perovskites are attractive top-cell materials because their bandgap can be tuned continuously by changing the ratio of iodide to bromide. Earlier reports of tandem devices were limited by phase segregation under light and by poor current matching between the two sub-cells."
+          ]
+        },
+        {
+          "heading": "2 Fabrication",
+          "paragraphs": [
+            "The silicon bottom cell was a double-sided textured heterojunction wafer with a thickness of 160 micrometres. A nanocrystalline recombination layer joined it to the perovskite top cell, which used a triple-cation composition with a top-cell bandgap of 1.68 eV.",
+            "The perovskite film was deposited by spin coating and then annealed at 105 degrees Celsius for 18 minutes in a nitrogen glovebox. A thin lithium fluoride layer and a molecular passivation layer were added before the electron transport layer, and a silver grid completed the front contact."
+          ]
+        },
+        {
+          "heading": "3 Results",
+          "paragraphs": [
+            "Under standard test conditions the champion tandem device showed an open-circuit voltage of 1.92 V and a fill factor of 80.1%. The control single-junction perovskite cell built with the same recipe reached an efficiency of 24.9%, which confirms the gain from stacking.",
+            "External quantum efficiency measurements show that both sub-cells generate nearly identical current, with a difference of less than 0.3 milliamps per square centimetre. This close current matching explains the high fill factor."
+          ]
+        },
+        {
+          "heading": "4 Stability",
+          "paragraphs": [
+            "Encapsulated devices were held at 65 degrees Celsius under continuous one-sun illumination and maximum-power-point tracking. After 1,200 hours the devices retained 92% of their initial efficiency.",
+            "Unencapsulated devices degraded faster in humid air, losing about a third of their efficiency within 300 hours. Analysis of the degraded films points to moisture ingress at the silver grid as the main failure route."
+          ]
+        },
+        {
+          "heading": "5 Conclusion",
+          "paragraphs": [
+            "We have demonstrated a monolithic perovskite-silicon tandem solar cell with a certified efficiency above 31%, together with encouraging operational stability when encapsulated.",
+            "Future work will target larger-area modules and replace the silver grid with a copper alternative to lower cost and to reduce moisture-related degradation."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heat",
+      "filename": "urban_heat_islands.docx",
+      "format": "docx",
+      "sections": [
+        {
+          "heading": "Introduction",
+          "paragraphs": [
+            "Urban heat islands are metropolitan areas that are noticeably warmer than the surrounding countryside. The effect raises energy demand for cooling, worsens air quality and increases heat-related illness, particularly among older residents.",
+            "This study measures the intensity of the heat island in a mid-sized coastal city and evaluates two mitigation strategies: green roofs and reflective pavements."
+          ]
+        },
+        {
+          "heading": "Study Area",
+          "paragraphs": [
+            "The study city has a population of about 640,000 and a temperate maritime climate. Its centre is densely built with concrete and asphalt, while the surrounding rural reference sites are mostly pasture and woodland.",
+            "Measurements were collected over three summer months, from June to August, to capture the period of greatest cooling demand."
+          ]
+        },
+        {
+          "heading": "Methods",
+          "paragraphs": [
+            "We installed 212 low-cost temperature sensors on lamp posts and rooftops across the city and at six rural reference sites. Each sensor logged air temperature every ten minutes and was calibrated against a reference thermometer before deployment.",
+            "Surface temperatures of roofs were recorded with thermal cameras on clear days at 2 pm. Green roof plots with a 12 centimetre substrate depth were compared with bare bitumen roofs on neighbouring buildings."
+          ]
+        },
+        {
+          "heading": "Results",
+          "paragraphs": [
+            "The mean nighttime temperature difference of 4.7 degrees Celsius between the city centre and rural reference sites was the largest in July. Daytime differences were smaller, averaging 1.9 degrees Celsius.",
+            "Green roofs reduced rooftop surface temperature by up to 11 percent compared with bare bitumen, while reflective pavements lowered street-level surface temperature by about 6 percent."
+          ]
+        },
+        {
+          "heading": "Discussion",
+          "paragraphs": [
+            "The strong night-time effect suggests that heat stored in building materials during the day is released slowly after sunset. Mitigation should therefore focus on reducing heat storage as well as on shading.",
+            "A limitation of this work is that all sensors were placed at roughly pedestrian height, so conditions in street canyons above the first floor are not represented."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bees",
+      "filename": "pollinator_decline_survey.pdf",
+      "format": "pdf",
+      "sections": [
+        {
+          "heading": "Summary",
+          "paragraphs": [
+            "Pollinator decline threatens both wild ecosystems and agricultural yields. This survey reports changes in wild bee populations across 140 grassland and farmland sites over a twelve-year period.",
+            "We find that wild bee abundance declined by 38% between 2009 and 2021, with the steepest losses on intensively farmed land."
+          ]
+        },
+        {
+          "heading": "Background",
+          "paragraphs": [
+            "Bees pollinate roughly three quarters of the leading food crops grown worldwide. Habitat loss, disease, climate change and pesticide exposure have all been proposed as drivers of decline, but their relative importance is debated.",
+            "Long-term datasets are scarce because systematic monitoring is expensive, which limits the ability of policymakers to target conservation funding."
+          ]
+        },
+        {
+          "heading": "Survey Design",
+          "paragraphs": [
+            "Each site was visited four times per season by trained volunteers who counted bees along a fixed 200 metre transect. Species were identified from photographs checked by a taxonomist.",
+            "To measure pesticide exposure, pollen was collected from foraging bees at 55 sites and analysed by liquid chromatography for neonicotinoid residues."
+          ]
+        },
+        {
+          "heading": "Findings",
+          "paragraphs": [
+            "Neonicotinoid residues were detected in 64% of pollen samples, and sites with detectable residues showed the sharpest declines in species richness.",
+            "Sites next to wildflower margins at least ten metres wide held 2.3 times more bee individuals than sites without margins, even after accounting for land use."
+          ]
+        },
+        {
+          "heading": "Recommendations",
+          "paragraphs": [
+            "We recommend restricting neonicotinoid use near flowering crops and funding wildflower margins as a low-cost way to support pollinators.",
+            "Continued volunteer monitoring should be supported with stable public funding so that trends can be tracked beyond 2021."
+          ]
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "tandem-efficiency",
+      "question": "What certified power conversion efficiency did the perovskite-silicon tandem cell reach?",
+      "document": "tandem",
+      "evidence": "certified power conversion efficiency of 31.4%",
+      "keywords": ["31.4"]
+    },
+    {
+      "id": "tandem-anneal",
+      "question": "At what temperature and for how long was the perovskite film annealed?",
+      "document": "tandem",
+      "evidence": "annealed at 105 degrees Celsius for 18 minutes",
+      "keywords": ["105", "18 minutes"]
+    },
+    {
+      "id": "tandem-stability",
+      "question": "How much of its initial efficiency did the encapsulated tandem device keep in the stability test?",
+      "document": "tandem",
+      "evidence": "retained 92% of their initial efficiency",
+      "keywords": ["92", "1,200"]
+    },
+    {
+      "id": "heat-night-difference",
+      "question": "How much warmer was the city centre than the rural reference sites at night?",
+      "document": "heat",
+      "evidence": "nighttime temperature difference of 4.7 degrees Celsius",
+      "keywords": ["4.7"]
+    },
+    {
+      "id": "heat-sensors",
+      "question": "How many low-cost temperature sensors were installed in the urban heat island study?",
+      "document": "heat",
+      "evidence": "installed 212 low-cost temperature sensors",
+      "keywords": ["212"]
+    },
+    {
+      "id": "heat-green-roofs",
+      "question": "By how much did green roofs reduce rooftop surface temperature compared with bare bitumen?",
+      "document": "heat",
+      "evidence": "reduced rooftop surface temperature by up to 11 percent",
+      "keywords": ["11"]
+    },
+    {
+      "id": "bees-decline",
+      "question": "By what percentage did wild bee abundance decline, and over which years?",
+      "document": "bees",
+      "evidence": "wild bee abundance declined by 38% between 2009 and 2021",
+      "keywords": ["38", "2009", "2021"]
+    },
+    {
+      "id": "bees-pesticide",
+      "question": "In what share of pollen samples were neonicotinoid residues found?",
+      "document": "bees",
+      "evidence": "residues were detected in 64% of pollen samples",
+      "keywords": ["64"]
+    },
+    {
+      "id": "bees-margins",
+      "question": "How many times more bees did sites beside wildflower margins hold?",
+      "document": "bees",
+      "evidence": "held 2.3 times more bee individuals",
+      "keywords": ["2.3"]
+    }
+  ]
+}

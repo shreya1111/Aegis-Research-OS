@@ -154,7 +154,7 @@ async def test_me_with_a_malformed_token_is_unauthenticated(client: AsyncClient)
 
 
 @pytest.mark.integration
-async def test_refresh_issues_a_new_working_access_token(client: AsyncClient) -> None:
+async def test_refresh_rotates_the_pair_and_rejects_reuse(client: AsyncClient) -> None:
     await client.post("/api/v1/auth/register", json=REGISTER_PAYLOAD)
     login_body = await _login(
         client, email=REGISTER_PAYLOAD["email"], password=REGISTER_PAYLOAD["password"]
@@ -164,11 +164,19 @@ async def test_refresh_issues_a_new_working_access_token(client: AsyncClient) ->
     response = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
 
     assert response.status_code == 200
-    new_access_token = response.json()["data"]["access_token"]
+    data = response.json()["data"]
+    assert data["refresh_token"] != refresh_token
     me_response = await client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {new_access_token}"}
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"}
     )
     assert me_response.status_code == 200
+
+    # The token that was just used is spent.
+    reuse = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    assert reuse.status_code == 401
+    # The replacement works.
+    again = await client.post("/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]})
+    assert again.status_code == 200
 
 
 @pytest.mark.integration
@@ -198,6 +206,26 @@ async def test_logout_revokes_the_access_token(client: AsyncClient) -> None:
 
     me_response = await client.get("/api/v1/auth/me", headers=headers)
     assert me_response.status_code == 401
+
+
+@pytest.mark.integration
+async def test_logout_with_a_refresh_token_revokes_it(client: AsyncClient) -> None:
+    await client.post("/api/v1/auth/register", json=REGISTER_PAYLOAD)
+    login_body = await _login(
+        client, email=REGISTER_PAYLOAD["email"], password=REGISTER_PAYLOAD["password"]
+    )
+    tokens = login_body["data"]
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    logout_response = await client.post(
+        "/api/v1/auth/logout", headers=headers, json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert logout_response.status_code == 200
+
+    refresh = await client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert refresh.status_code == 401
 
 
 @pytest.mark.integration

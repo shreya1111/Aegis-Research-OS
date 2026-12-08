@@ -1,0 +1,54 @@
+# =============================================================================
+# Paper Studio overlay (Phase 12): adds the generation worker and the storage
+# volume shared by the API and the worker.
+#
+#   docker compose --env-file .env \
+#     -f deployment/docker-compose.yml -f deployment/docker-compose.dev.yml \
+#     -f deployment/docker-compose.paper.yml up --build
+#
+# Optional on purpose: without this overlay the Paper Studio API still serves
+# CRUD, and generation jobs simply stay queued.
+#
+# Generation needs an LLM key for the upstream. Set GEMINI_API_KEY (or
+# OPENAI_API_KEY / Vertex AI settings) in .env.
+# =============================================================================
+services:
+  backend:
+    environment:
+      PAPER_STORAGE_PATH: /var/lib/aegis/papers
+    volumes:
+      - paper-data:/var/lib/aegis/papers
+  paper-worker:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.paper-worker
+      args:
+        PAPER_ORCHESTRA_COMMIT: ${PAPER_ORCHESTRA_COMMIT:-d9bae997e793a015ed38bb1605be9eb58c00284f}
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      POSTGRES_URL: ${POSTGRES_URL:?POSTGRES_URL must be set}
+      # Settings refuses the default JWT secret when ENVIRONMENT=production, so
+      # the worker needs the same value even though it never issues tokens. The
+      # adapter withholds it from the upstream CLI.
+      JWT_SECRET: ${JWT_SECRET:-insecure-development-secret-change-me}
+      PAPER_STORAGE_PATH: /var/lib/aegis/papers
+      PAPER_GENERATION_TIMEOUT_SECONDS: ${PAPER_GENERATION_TIMEOUT_SECONDS:-3600}
+      PAPER_WORKER_LEASE_MINUTES: ${PAPER_WORKER_LEASE_MINUTES:-60}
+      # Forwarded to the upstream CLI only (the adapter allow-lists these).
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      VERTEX_AI_PROJECT: ${VERTEX_AI_PROJECT:-}
+      VERTEX_AI_LOCATION: ${VERTEX_AI_LOCATION:-}
+      SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
+    volumes:
+      - paper-data:/var/lib/aegis/papers
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        # The backend applies migrations on start; wait so the tables exist.
+        condition: service_healthy
+volumes:
+  paper-data:

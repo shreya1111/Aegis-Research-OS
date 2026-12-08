@@ -93,8 +93,17 @@ def chunk_document(
             "page_start": first_page,
             "page_end": last_page,
         }
+        if not extracted.paginated:
+            # The "page" is a logical section index; label it so citations say
+            # "sec.N" instead of claiming a page number that does not exist.
+            source_ref["unit"] = "section"
         if section:
             source_ref["section"] = section
+            # A chunk often spans several headings; keep them all so a section
+            # filter finds a chunk that merely *contains* the heading.
+            distinct = list(dict.fromkeys(w.section for w in current_words if w.section))
+            if len(distinct) > 1:
+                source_ref["sections"] = distinct
 
         chunks.append(Chunk(chunk_index=chunk_index, content=content, source_ref=source_ref))
         chunk_index += 1
@@ -109,6 +118,9 @@ def chunk_document(
         while overlap_words < len(current_words) and overlap_tokens < chunk_overlap_tokens:
             overlap_words += 1
             overlap_tokens += _count_tokens(current_words[-overlap_words].text, encoding)
-        start = end - overlap_words
+        # Always move forward. When a single token-heavy word fills a chunk,
+        # ``overlap_words`` can equal the whole chunk and ``end - overlap_words``
+        # would equal ``start``, re-emitting the same chunk forever.
+        start = max(end - overlap_words, start + 1)
 
     return chunks

@@ -10,11 +10,11 @@ import uuid
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ForeignKey, Index, String, Text
+from sqlalchemy import ForeignKey, Index, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.db.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, str_enum
 
 if TYPE_CHECKING:
     from app.db.models.agent_trace import AgentTrace
@@ -40,7 +40,7 @@ class Message(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ForeignKey("conversations.id", ondelete="CASCADE"),
         nullable=False,
     )
-    role: Mapped[MessageRole] = mapped_column(String(20), nullable=False)
+    role: Mapped[MessageRole] = mapped_column(str_enum(MessageRole, 20), nullable=False)
     #: Markdown for assistant messages (design §7.2).
     content: Mapped[str] = mapped_column(Text, nullable=False)
     #: Ordered list of `{marker, chunk_id?, document_id?, external_source?,
